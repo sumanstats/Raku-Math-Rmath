@@ -1,0 +1,18 @@
+#ifndef RAKU_RMATH_CONFIG_H
+#define RAKU_RMATH_CONFIG_H
+#define IEEE_754 1
+#define HAVE_LOG1P 1
+#define HAVE_WORKING_LOG1P 1
+#define HAVE_EXPM1 1
+#define HAVE_HYPOT 1
+#define HAVE_NEARBYINT 1
+#define HAVE_WORKING_ISFINITE 1
+#define HAVE_LONG_DOUBLE 1
+#cmakedefine HAVE_VISIBILITY_ATTRIBUTE 1
+#define HAVE_FLOOR 1
+#define HAVE_FMOD 1
+#define HAVE_LOG 1
+#define HAVE_SQRT 1
+#define HAVE_POW 1
+#define SIZEOF_SIZE_T __SIZEOF_SIZE_T__
+#endif

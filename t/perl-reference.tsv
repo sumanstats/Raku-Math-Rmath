@@ -1,0 +1,131 @@
+# Generated against the Perl Math::Rmath API, R 4.6.2 vendor; do not edit.
+dnorm		x=1,mean=0,sd=1	0.24197072451914337
+pnorm		q=1,mean=0,sd=1	0.84134474606854293
+qnorm		p=0.37,mean=0,sd=1	-0.33185334643681652
+rnorm		n=3,mean=0,sd=1	1.3709584471466685,-0.56469817139608869,0.3631284113373392
+dunif		x=1,min=0,max=1	1
+punif		q=1,min=0,max=1	1
+qunif		p=0.37,min=0,max=1	0.37
+runif		n=3,min=0,max=1	0.91480604349635541,0.93707541329786181,0.28613953478634357
+dgamma		x=1,shape=2,scale=1	0.36787944117144233
+pgamma		q=1,shape=2,scale=1	0.26424111765711528
+qgamma		p=0.37,shape=2,scale=1	1.2910423469382117
+rgamma		n=3,shape=2,scale=1	3.6489560929845597,0.8881098168929531,1.5592198219370781
+dbeta		x=1,shape1=2,shape2=3	0
+pbeta		q=1,shape1=2,shape2=3	1
+qbeta		p=0.37,shape1=2,shape2=3	0.3122703091014688
+rbeta		n=3,shape1=2,shape2=3	0.26816459253316166,0.49404130999934553,0.56653368574781304
+dlnorm		x=1,meanlog=0,sdlog=1	0.3989422804014327
+plnorm		q=1,meanlog=0,sdlog=1	0.5
+qlnorm		p=0.37,meanlog=0,sdlog=1	0.71759255264285193
+rlnorm		n=3,meanlog=0,sdlog=1	3.9391243292410683,0.56853171999870855,1.4378204798379366
+dchisq		x=1,df=7	0.016131381634609556
+pchisq		q=1,df=7	0.0051714634834845175
+qchisq		p=0.37,df=7	5.2457579501321199
+rchisq		n=3,df=7	11.688902902948925,4.2032701647905153,6.1670240656199491
+df		x=1,df1=5,df2=8	0.47488141652354021
+pf		q=1,df1=5,df2=8	0.52518659688186786
+qf		p=0.37,df1=5,df2=8	0.71456877568271659
+rf		n=3,df1=5,df2=8	2.7955560689015315,1.9034986843945545,1.2465810342608623
+dt		x=1,df=7	0.22567492027545752
+pt		q=1,df=7	0.82469166858989629
+qt		p=0.37,df=7	-0.34531744245548196
+rt		n=3,df=7	1.7692111154102335,0.075934779149837081,-0.079805389328047913
+dbinom		x=1,size=6,prob=0.3	0.30252600000000007
+pbinom		q=1,size=6,prob=0.3	0.42017499999999985
+qbinom		p=0.37,size=6,prob=0.3	1
+rbinom		n=3,size=6,prob=0.3	3,4,1
+dcauchy		x=1,location=0,scale=1	0.15915494309189535
+pcauchy		q=1,location=0,scale=1	0.75
+qcauchy		p=0.37,location=0,scale=1	-0.43273864224742592
+rcauchy		n=3,location=0,scale=1	-0.27422408712683582,-0.20029939108706107,1.2574027505194214
+dexp		x=1,rate=1	0.36787944117144233
+pexp		q=1,rate=1	0.63212055882855767
+qexp		p=0.37,rate=1	0.46203545959655867
+rexp		n=3,rate=1	0.19833681178388843,0.66089525213465095,0.28349103778600693
+dgeom		x=1,prob=0.3	0.20999999999999999
+pgeom		q=1,prob=0.3	0.51000000000000001
+qgeom		p=0.37,prob=0.3	1
+rgeom		n=3,prob=0.3	1,1,0
+dhyper		x=1,m=4,n=5,k=3	0.47619047619047611
+phyper		q=1,m=4,n=5,k=3	0.59523809523809512
+qhyper		p=0.37,m=4,n=5,k=3	1
+rhyper		nn=3,m=4,n=5,k=3	2,2,1
+dnbinom		x=1,size=6,prob=0.3	0.0030618000000000021
+pnbinom		q=1,size=6,prob=0.3	0.0037907999999999956
+qnbinom		p=0.37,size=6,prob=0.3	11
+rnbinom		n=3,size=6,prob=0.3	18,9,9
+dpois		x=1,lambda=2	0.2706705664732254
+ppois		q=1,lambda=2	0.40600584970983811
+qpois		p=0.37,lambda=2	1
+rpois		n=3,lambda=2	4,4,1
+dweibull		x=1,shape=2,scale=1	0.73575888234288467
+pweibull		q=1,shape=2,scale=1	0.63212055882855767
+qweibull		p=0.37,shape=2,scale=1	0.67973190273559958
+rweibull		n=3,shape=2,scale=1	0.29840108997332859,0.25493433704902752,1.1186043551097897
+dlogis		x=1,location=0,scale=1	0.19661193324148188
+plogis		q=1,location=0,scale=1	0.7310585786300049
+qlogis		p=0.37,location=0,scale=1	-0.53221681374730823
+rlogis		n=3,location=0,scale=1	2.3737815702212792,2.7008267898783913,-0.91420794065808686
+dwilcox		x=1,m=4,n=5	0.0079365079365079361
+pwilcox		q=1,m=4,n=5	0.015873015873015872
+qwilcox		p=0.37,m=4,n=5	9
+rwilcox		nn=3,m=4,n=5	9,9,11
+dsignrank		x=1,n=5	0.03125
+psignrank		q=1,n=5	0.0625
+qsignrank		p=0.37,n=5	6
+rsignrank		nn=3,n=5	12,12,5
+dchisq	nchisq	x=1,df=7,ncp=0.7	0.011947141969084854
+pchisq	nchisq	q=1,df=7,ncp=0.7	0.0037851978861011865
+qchisq	nchisq	p=0.37,df=7,ncp=0.7	5.7805915580784983
+rchisq	nchisq	n=3,df=7,ncp=0.7	14.104555606763975,8.3925579103848644,8.0125065522424777
+dbeta	nbeta	x=1,shape1=2,shape2=3,ncp=0.7	0
+pbeta	nbeta	q=1,shape1=2,shape2=3,ncp=0.7	1
+qbeta	nbeta	p=0.37,shape1=2,shape2=3,ncp=0.7	0.34921348016095577
+df	nf	x=1,df1=5,df2=8,ncp=0.7	0.47018027272586027
+pf	nf	q=1,df1=5,df2=8,ncp=0.7	0.46198303868789448
+qf	nf	p=0.37,df1=5,df2=8,ncp=0.7	0.81737779505127728
+dt	nt	x=1,df=7,ncp=0.7	0.35341717022411506
+pt	nt	q=1,df=7,ncp=0.7	0.60088188998840764
+qt	nt	p=0.37,df=7,ncp=0.7	0.37983045706265273
+dnbinom	nbinom_mu	x=1,size=6,mu=2	0.26696777343749989
+pnbinom	nbinom_mu	q=1,size=6,mu=2	0.44494628906250011
+qnbinom	nbinom_mu	p=0.37,size=6,mu=2	1
+rnbinom	nbinom_mu	n=3,size=6,mu=2	2,3,3
+ptukey	tukey	q=1,nranges=1,nmeans=3,df=7	0.23281551377683121
+qtukey	tukey	p=0.37,nranges=1,nmeans=3,df=7	1.3399707291860243
+gamma		x=1	1
+lgamma		x=1	0
+digamma		x=1	-0.57721566490153231
+trigamma		x=1	1.6449340668482264
+psigamma		x=1,deriv=0	-0.57721566490153231
+beta		a=2,b=3	0.083333333333333329
+lbeta		a=2,b=3	-2.4849066497880004
+choose		n=5,k=3	10
+lchoose		n=5,k=3	2.3025850929940455
+besselI		x=1,nu=1,expon_scaled=0	0.56515910399248503
+besselJ		x=1,nu=1	0.44005058574493355
+besselK		x=1,nu=1,expon_scaled=0	0.60190723019723458
+besselY		x=1,nu=1	-0.78121282130028891
+round		x=1,digits=2	1
+signif		x=1,digits=2	1
+trunc		x=1	1
+sign		x=1	1
+sinpi		x=1	0
+cospi		x=1	-1
+tanpi		x=1	0
+log1pmx		x=1	-0.30685281944005466
+log1pexp		x=1	1.3132616875182228
+log1mexp		x=-1	NaN
+lgamma1p		x=1	0
+logspace_add		logx=2,logy=1	2.313261687518223
+logspace_sub		logx=2,logy=1	1.5413248546129181
+pow1p		x=1,y=2	4
+abs		x=1	1
+sqrt		x=1	1
+exp		x=1	2.7182818284590451
+log		x=1	0
+log1p		x=1	0.69314718055994529
+expm1		x=1	1.7182818284590451
+floor		x=1	1
+ceiling		x=1	1

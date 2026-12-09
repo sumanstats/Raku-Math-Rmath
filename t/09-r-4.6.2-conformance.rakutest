@@ -1,0 +1,113 @@
+use v6.d;
+# Author: Dr Suman Khanal
+use Test;
+use Math::Rmath;
+
+# Exact reference values produced directly by R 4.6.2
+my @cases = (
+    ['dnorm',      dnorm(0.5, :mean(1), :sd(2)).to_scalar,                     0.19333405840142462e0],
+    ['pnorm',      pnorm(0.5, :mean(1), :sd(2)).to_scalar,                     0.4012936743170763e0],
+    ['qnorm',      qnorm(0.75, :mean(1), :sd(2)).to_scalar,                    2.3489795003921632e0],
+    ['dunif',      dunif(0.7, :min(-1), :max(3)).to_scalar,                    0.25e0],
+    ['punif',      punif(0.7, :min(-1), :max(3)).to_scalar,                    0.42499999999999999e0],
+    ['qunif',      qunif(0.25, :min(-1), :max(3)).to_scalar,                   0e0],
+    ['dgamma',     dgamma(1.5, :shape(2), :scale(1.5)).to_scalar,              0.24525296078096157e0],
+    ['pgamma',     pgamma(1.5, :shape(2), :scale(1.5)).to_scalar,              0.26424111765711528e0],
+    ['qgamma',     qgamma(0.5, :shape(2), :scale(1.5)).to_scalar,              2.5175204850249915e0],
+    ['dbeta',      dbeta(0.4, :shape1(2), :shape2(5)).to_scalar,               1.5551999999999999e0],
+    ['pbeta',      pbeta(0.4, :shape1(2), :shape2(5)).to_scalar,               0.76672000000000007e0],
+    ['qbeta',      qbeta(0.5, :shape1(2), :shape2(5)).to_scalar,               0.26444998329565994e0],
+    ['dbeta_nc',   dbeta(0.4, :shape1(2), :shape2(5), :ncp(1.5)).to_scalar,    1.8956086398517855e0],
+    ['dlnorm',     dlnorm(1.2, :meanlog(0.2), :sdlog(0.7)).to_scalar,          0.47477985215810153e0],
+    ['plnorm',     plnorm(1.2, :meanlog(0.2), :sdlog(0.7)).to_scalar,          0.48992581599182161e0],
+    ['qlnorm',     qlnorm(0.5, :meanlog(0.2), :sdlog(0.7)).to_scalar,          1.2214027581601699e0],
+    ['dchisq',     dchisq(3.5, :df(5)).to_scalar,                              0.15131275347197151e0],
+    ['pchisq',     pchisq(3.5, :df(5)).to_scalar,                              0.3766123722504181e0],
+    ['qchisq',     qchisq(0.95, :df(5)).to_scalar,                             11.070497693516351e0],
+    ['dchisq_nc',  dchisq(3.5, :df(5), :ncp(2)).to_scalar,                     0.10574043622594347e0],
+    ['df',         df(1.5, :df1(5), :df2(10)).to_scalar,                       0.28645862666105665e0],
+    ['pf',         pf(1.5, :df1(5), :df2(10)).to_scalar,                       0.72671348452422979e0],
+    ['qf',         qf(0.95, :df1(5), :df2(10)).to_scalar,                      3.3258345304130108e0],
+    ['dt',         dt(0.8, :df(8)).to_scalar,                                  0.27350556847765611e0],
+    ['pt',         pt(0.8, :df(8)).to_scalar,                                  0.77659333294254562e0],
+    ['qt',         qt(0.975, :df(8)).to_scalar,                                2.3060041352041658e0],
+    ['dcauchy',    dcauchy(0.5, :location(1), :scale(2)).to_scalar,            0.14979288761590148e0],
+    ['pcauchy',    pcauchy(0.5, :location(1), :scale(2)).to_scalar,            0.42202086962263069e0],
+    ['qcauchy',    qcauchy(0.75, :location(1), :scale(2)).to_scalar,           3e0],
+    ['dexp',       dexp(1.2, :rate(1.5)).to_scalar,                            0.24794833233237981e0],
+    ['pexp',       pexp(1.2, :rate(1.5)).to_scalar,                            0.83470111177841344e0],
+    ['qexp',       qexp(0.5, :rate(1.5)).to_scalar,                            0.46209812037329684e0],
+    ['dweibull',   dweibull(1.4, :shape(2), :scale(3)).to_scalar,              0.25022795966484468e0],
+    ['pweibull',   pweibull(1.4, :shape(2), :scale(3)).to_scalar,              0.19569584393442774e0],
+    ['qweibull',   qweibull(0.5, :shape(2), :scale(3)).to_scalar,              2.497663833473093e0],
+    ['dlogis',     dlogis(0.6, :location(1), :scale(2)).to_scalar,             0.12375828635592999e0],
+    ['plogis',     plogis(0.6, :location(1), :scale(2)).to_scalar,             0.45016600268752216e0],
+    ['qlogis',     qlogis(0.75, :location(1), :scale(2)).to_scalar,            3.1972245773362196e0],
+    ['dbinom',     dbinom(3, :size(10), :prob(0.3)).to_scalar,                 0.26682793199999993e0],
+    ['pbinom',     pbinom(3, :size(10), :prob(0.3)).to_scalar,                 0.64961071840000018e0],
+    ['qbinom',     qbinom(0.5, :size(10), :prob(0.3)).to_scalar,               3e0],
+    ['dgeom',      dgeom(2, :prob(0.4)).to_scalar,                             0.14399999999999996e0],
+    ['pgeom',      pgeom(2, :prob(0.4)).to_scalar,                             0.78400000000000003e0],
+    ['qgeom',      qgeom(0.5, :prob(0.4)).to_scalar,                           1e0],
+    ['dhyper',     dhyper(2, :m(10), :n(20), :k(5)).to_scalar,                 0.35998484274346354e0],
+    ['phyper',     phyper(2, :m(10), :n(20), :k(5)).to_scalar,                 0.80876594669698121e0],
+    ['qhyper',     qhyper(0.5, :m(10), :n(20), :k(5)).to_scalar,               2e0],
+    ['dnbinom',    dnbinom(3, :size(4), :prob(0.6)).to_scalar,                 0.16588800000000001e0],
+    ['pnbinom',    pnbinom(3, :size(4), :prob(0.6)).to_scalar,                 0.71020799999999995e0],
+    ['qnbinom',    qnbinom(0.5, :size(4), :prob(0.6)).to_scalar,               2e0],
+    ['dnbinom_mu', dnbinom(3, :size(4), :mu(3)).to_scalar,                     0.1678600874514142e0],
+    ['dpois',      dpois(3, :lambda(2.5)).to_scalar,                           0.21376301724973648e0],
+    ['ppois',      ppois(3, :lambda(2.5)).to_scalar,                           0.75757613313306593e0],
+    ['qpois',      qpois(0.5, :lambda(2.5)).to_scalar,                         2e0],
+    ['dwilcox',    dwilcox(4, :m(4), :n(5)).to_scalar,                         0.03968253968253968e0],
+    ['pwilcox',    pwilcox(4, :m(4), :n(5)).to_scalar,                         0.095238095238095233e0],
+    ['qwilcox',    qwilcox(0.5, :m(4), :n(5)).to_scalar,                       10e0],
+    ['dsignrank',  dsignrank(5, :n(6)).to_scalar,                              0.046875000000000035e0],
+    ['psignrank',  psignrank(5, :n(6)).to_scalar,                              0.15625000000000006e0],
+    ['qsignrank',  qsignrank(0.5, :n(6)).to_scalar,                            10e0],
+    ['ptukey',     ptukey(3.5, :nmeans(4), :df(10)).to_scalar,                 0.87511343864000224e0],
+    ['qtukey',     qtukey(0.95, :nmeans(4), :df(10)).to_scalar,                4.3265821158506474e0],
+    ['gamma',      gamma(4.5).to_scalar,                                       11.63172839656745e0],
+    ['lgamma',     lgamma(4.5).to_scalar,                                      2.4537365708424423e0],
+    ['digamma',    digamma(2.5).to_scalar,                                     0.70315664064524341e0],
+    ['trigamma',   trigamma(2.5).to_scalar,                                    0.49035775610023491e0],
+    ['psigamma2',  psigamma(2.5, :deriv(2)).to_scalar,                         -0.23620405164172742e0],
+    ['beta',       beta(2.5, :b(3.5)).to_scalar,                               0.036815538909255388e0],
+    ['lbeta',      lbeta(2.5, :b(3.5)).to_scalar,                              -3.3018352699620528e0],
+    ['choose',     choose(7.5, :k(2)).to_scalar,                               24.375e0],
+    ['lchoose',    lchoose(7.5, :k(2)).to_scalar,                              3.1935580168839106e0],
+    ['besselI',    besselI(1.5, :nu(2), :expon_scaled).to_scalar,              0.075381092492924115e0],
+    ['besselJ',    besselJ(1.5, :nu(2)).to_scalar,                             0.23208767214421472e0],
+    ['besselK',    besselK(1.5, :nu(2), :expon_scaled).to_scalar,              2.6157645513649674e0],
+    ['besselY',    besselY(1.5, :nu(2)).to_scalar,                             -0.93219375976297369e0],
+    ['var_x',      mv(2, 4, 5, 4, 5, 7).var.to_scalar,                         2.7000000000000002e0],
+    ['sd_x',       mv(2, 4, 5, 4, 5, 7).sd.to_scalar,                          1.6431676725154984e0],
+    ['iqr_x',      mv(2, 4, 5, 4, 5, 7).IQR.to_scalar,                         1e0],
+    ['q75_x',      mv(2, 4, 5, 4, 5, 7).quantile([0.75]).to_scalar,            5e0],
+    ['cov_xy',     cov(mv(1, 2, 3, 4, 5, 6), mv(2, 4, 5, 4, 5, 7)).to_scalar,  2.7000000000000002e0],
+    ['cor_p',      pearson_correlation_coef(mv(1, 2, 3, 4, 5, 6), mv(2, 4, 5, 4, 5, 7)).to_scalar,  0.87831006565367986e0],
+    ['cor_s',      spearman_correlation_coef(mv(1, 2, 3, 4, 5, 6), mv(2, 4, 5, 4, 5, 7)).to_scalar, 0.85331033518792454e0],
+    ['cor_k',      kendall_correlation_coef(mv(1, 2, 3, 4, 5, 6), mv(2, 4, 5, 4, 5, 7)).to_scalar,  0.78772636144337616e0],
+);
+
+for @cases -> ($name, $got, $want) {
+    my $tol = 1e-12 * (1 + $want.abs);
+    ok ($got - $want).abs <= $tol, "$name matches R 4.6.2 ($got vs $want)";
+}
+
+# Optional live Rscript cross-check when RMATH_RSCRIPT is configured
+if %*ENV<RMATH_RSCRIPT> -> $rscript {
+    my $proc = run $rscript, '-e', q:to/END/, :out, :err;
+    cat(paste(R.version$major, R.version$minor, sep="."), "\n", sep="")
+    set.seed(42, kind="Mersenne-Twister", normal.kind="Inversion")
+    cat(sprintf("%.17g", rnorm(1)), "\n", sep="")
+    cat(sprintf("%.17g", cor(c(1,2,2,3,3,3,4), c(5,3,3,4,2,2,1), method="kendall")), "\n", sep="")
+    END
+    is $proc.exitcode, 0, 'live RMATH_RSCRIPT executes cleanly';
+    my @lines = $proc.out.slurp-rest.lines;
+    is @lines[0], '4.6.2', 'live R runtime is 4.6.2';
+    is-approx rnorm(1, :rng(RNG.new(:seed(42)))).to_scalar, @lines[1].Num, 1e-14, 'live R 4.6.2 rnorm(1) matches';
+    is-approx kendall_correlation_coef(mv(1,2,2,3,3,3,4), mv(5,3,3,4,2,2,1)).to_scalar, @lines[2].Num, 1e-14, 'live R 4.6.2 tied Kendall matches';
+}
+
+done-testing;

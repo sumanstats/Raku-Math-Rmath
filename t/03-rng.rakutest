@@ -1,0 +1,70 @@
+use v6.d;
+use Test;
+use Math::Rmath;
+sub values($v) { $v.to_arrayref }
+my @kinds='Wichmann-Hill','Marsaglia-Multicarry','Super-Duper','Mersenne-Twister',
+    'Knuth-TAOCP','Knuth-TAOCP-2002',"L'Ecuyer-CMRG";
+my @normal='Inversion','Box-Muller','Ahrens-Dieter','Kinderman-Ramage','Buggy Kinderman-Ramage';
+for @kinds -> $kind {
+    for @normal -> $normal_kind {
+        my $r=RNG.new(:$kind,:$normal_kind,:seed(123));
+        rnorm(1,:rng($r));
+        my $copy=$r.copy;
+        is-deeply values(rnorm(7,:rng($r))),values(rnorm(7,:rng($copy))),"$kind / $normal_kind copy includes cache";
+        my $checkpoint=$r.checkpoint;
+        my $expected=values(rgamma(4,:shape(2),:rng($r)));
+        $r.checkpoint($checkpoint);
+        is-deeply values(rgamma(4,:shape(2),:rng($r))),$expected,"$kind / $normal_kind checkpoint replay";
+        my @before=$r.state.List;
+        dies-ok {runif(0,:min(2),:max(1),:rng($r))},'invalid zero-draw interval fails';
+        is-deeply $r.state.Array,@before.Array,'validation did not change RNG state';
+    }
+}
+my $r=RNG.new(:seed(123));
+my @state=$r.state.List;
+is-deeply values(runif(3,:rng($r))),
+    [0.28757752012461424e0,0.7883051354438066e0,0.40897692181169987e0],'R set.seed(123) uniform values';
+$r.state(@state);
+my @inversion=rnorm(3,:rng($r)).to_list;
+for [-0.5604756465522126e0,-0.23017748948327996e0,1.558708314149124e0].kv -> $i,$expected {
+    ok (@inversion[$i]-$expected).abs < 2e-14,'R Inversion normal within libm tolerance';
+}
+my $cmrg=RNG.new(kind=>"L'Ecuyer-CMRG",:seed(1));
+my @old=$cmrg.state.List;
+is-deeply nextRNGStream(@old),$cmrg.copy.next_stream.state,'functional stream jump';
+is-deeply nextRNGSubStream(@old),$cmrg.copy.next_substream.state,'functional substream jump';
+is-deeply $cmrg.state.Array,@old.Array,'functional jump preserves source';
+dies-ok {$r.next_stream},'unsupported stream jump';
+dies-ok {$r.state([0 xx 626])},'invalid state header rejected';
+dies-ok {$r.state([10403,0 xx 625])},'all-zero MT state rejected';
+my $bm=RNG.new(:seed(1),normal_kind=>'Box-Muller');
+rnorm(1,:rng($bm));
+my $cp=$bm.checkpoint;
+ok $cp<box_muller> != 0,'Box-Muller retains spare normal';
+my @integer=$bm.state.List;
+my $spare=rnorm(1,:rng($bm));
+is-deeply $bm.state.Array,@integer.Array,'consuming spare uses no uniform draws';
+$bm.checkpoint($cp);
+is-deeply values(rnorm(1,:rng($bm))),values($spare),'checkpoint restores spare';
+$bm.state(@integer);
+is $bm.checkpoint<box_muller>,0,'integer state restore clears spare';
+my $custom=RNG.new(kind=>'user-supplied',uniform=>sub {.25e0},
+    normal_kind=>'user-supplied',normal=>sub {2e0});
+is-deeply values(runif(3,:rng($custom))),[.25e0 xx 3],'uniform callback';
+is-deeply values(rnorm(2,:mean(1),:sd(3),:rng($custom))),[7e0 xx 2],'explicit standard-normal callback';
+dies-ok {$custom.checkpoint},'callback checkpoint unsupported';
+my $bad=RNG.new(kind=>'user-supplied',uniform=>sub {die 'callback failure'});
+dies-ok {rgamma(2,:shape(2),:rng($bad))},'callback exception propagated after native kernel returns';
+lives-ok {runif(1,:rng($r))},'failed callback did not strand global native lock';
+my $nested=RNG.new(kind=>'user-supplied',uniform=>sub {runif(1); .5e0});
+dies-ok {runif(1,:rng($nested))},'reentrant callback rejected';
+my $global=RNG.new(:seed(1));
+{
+    my $*RMATH-RNG=$global;
+    set_seed(123);
+    is runif(1).to_scalar,0.28757752012461424e0,'dynamically scoped RNG';
+}
+my $mult=rmultinom(5,:size(20),prob=>[2,3,5],:rng($r));
+is $mult.length,15,'multinomial flattened draw-major output';
+for ^5 -> $i { is $mult.slice($i*3,$i*3+1,$i*3+2).sum.to_scalar,20,'each multinomial draw sums to size' }
+done-testing;

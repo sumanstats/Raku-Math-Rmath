@@ -1,0 +1,88 @@
+use v6.d;
+use Test;
+use NativeCall;
+use Math::Rmath;
+use Math::Rmath::Native;
+dies-ok { RNG.new(handle=>Pointer.new(1)) },'public constructor rejects forged raw handles';
+dies-ok { RNG.new(seed=>['not a header']) },'malformed constructor state rejected safely';
+my $rng=RNG.new(:seed(42));
+for -> {rnorm(-1,:$rng)}, -> {rnorm(2.5,:$rng)}, -> {rnorm(Inf,:$rng)},
+    -> {rnorm(2,:sd(-1),:$rng)}, -> {rbinom(2,:size(1.5),:prob(.3),:$rng)},
+    -> {runif(0,:min(2),:max(1),:$rng)}, -> {dunif([],:min(2),:max(1))},
+    -> {runif(0,:min(-Inf),:$rng)}, -> {dsignrank([], :n(46341))},
+    -> {dwilcox([],:m(50000),:n(50000))}, -> {ptukey(1,:nmeans(1),:df(7))},
+    -> {rhyper(0,:m(1),:n(1),:k(3),:$rng)}, -> {rnorm(2,mean=>[],:$rng)},
+    -> {rnorm(3,mean=>[1,2],:$rng)}, -> {rnorm(2,:bogus(1),:$rng)},
+    -> {qnorm(2)}, -> {qnorm(1,:log_p)}, -> {psigamma(1,:deriv(2147483648))},
+    -> {$rng.set_seed(-2147483648)} -> &call {
+    my $before=$rng.state;
+    dies-ok &call,'invalid request rejected';
+    is-deeply $rng.state,$before,'rejected request did not consume RNG state';
+}
+is runif(0,:$rng).length,0,'valid zero draws';
+is dnorm([]).length,0,'empty observation vector';
+is dnorm(NA).to_scalar,NA,'NA propagation';
+ok dnorm(NaN).to_scalar.isNaN,'NaN propagation';
+ok tanpi(.5).to_scalar.isNaN,'R tanpi pole contract';
+is punif(0,min=>-1e308,max=>1e308).to_scalar,.5,'wide uniform CDF';
+is qunif(.5,min=>-1e308,max=>1e308).to_scalar,0,'wide uniform quantile';
+ok dunif(0,min=>-1e308,max=>1e308).to_scalar>0,'wide uniform density does not underflow to zero';
+for runif(10,min=>-1e308,max=>1e308,:$rng).to_list -> $x {
+    ok !$x.isNaN && $x.abs <= 1e308,'wide uniform draw finite and within bounds';
+}
+my $small=dwilcox([0,1,2],:m(2),:n(3)).to_list;
+dwilcox([0,1,2],:m(10),:n(12));
+is-deeply dwilcox([0,1,2],:m(2),:n(3)).to_list,$small,'Wilcoxon dimension decrease invalidates cache';
+ok (mv(-1)**.5).to_scalar.isNaN,'fractional power of negative uses C double NaN';
+is (mv(-3)%2).to_scalar,1,'floor remainder matches the Perl module and R';
+my $p=mv(NA xx 20);
+my $v=$p.slice('9:15'); $v.set(indices=>[0,6],values=>[2,3]);
+is $p.at(9),2,'bitmap writes cross byte boundaries';
+is $p.at(15),3,'bitmap last bit in view';
+is $p.at(8),NA,'neighboring NA preserved';
+my $args=CArray[num64].new; $args[0]=0e0;
+my $out=CArray[num64].new; $out[0]=0e0;
+is rkm_eval(9999,1,1,$args,1,0,Pointer,$out),0,'native invalid opcode safely rejected';
+is rkm_eval(0,1,1,$args,1,0,Pointer,$out),0,'native mismatched arity safely rejected';
+for <rbeta rf rt> -> $name {
+    my &draw=::('Math::Rmath').WHO{"&$name"};
+    my %parameters=$name eq 'rbeta' ?? %(shape1=>2,shape2=>3,ncp=>.7) !!
+        $name eq 'rf' ?? %(df1=>5,df2=>8,ncp=>.7) !! %(df=>7,ncp=>.7);
+    my $copy=$rng.copy;
+    my $result=draw(4,|%parameters,:$rng);
+    is $result.length,4,"$name noncentral composite length";
+    my $expected;
+    if $name eq 'rbeta' {
+        my $a=rchisq(4,:df(4),:ncp(.7),rng=>$copy);
+        $expected=$a/($a+rchisq(4,:df(6),rng=>$copy));
+    } elsif $name eq 'rf' {
+        $expected=(rchisq(4,:df(5),:ncp(.7),rng=>$copy)/5)/
+            (rchisq(4,:df(8),rng=>$copy)/8);
+    } else {
+        $expected=rnorm(4,:mean(.7),rng=>$copy)/(rchisq(4,:df(7),rng=>$copy)/7).sqrt;
+    }
+    is-deeply $result.to_list,$expected.to_list,"$name preserves Perl batch draw order";
+    is-deeply $rng.state,$copy.state,"$name final state";
+}
+my $x=RNG.new(:seed(7));
+my $y=$x.copy;
+await (^4).map({ start { rnorm(100,:rng($x)); True } });
+rnorm(400,:rng($y));
+is-deeply $x.state,$y.state,'shared RNG calls serialize safely across Raku tasks';
+{
+    my $*RMATH-RNG=RNG.new(:seed(42));
+    is RNGkind("L'Ecuyer-CMRG"),"L'Ecuyer-CMRG",'global uniform kind replacement';
+    is-deeply Random_seed(),[10407,320834453,1978554194,-509798741,-1147349520,157581617,557576510],
+        'RNGkind old-uniform UINT_MAX seed transition matches R 4.6.2';
+    my $before=Random_seed();
+    dies-ok {RNGkind('invalid kind')},'invalid kind rejected before consuming old RNG';
+    is-deeply Random_seed(),$before,'invalid uniform switch preserves state';
+    dies-ok {RNGkind('Mersenne-Twister',:normal_kind('invalid normal'))},'normal choice validated first';
+    is-deeply Random_seed(),$before,'invalid normal choice preserves state';
+    RNGkind(Any,'Box-Muller');
+    is $*RMATH-RNG.normal_kind,'Box-Muller','Perl-compatible second positional normal algorithm';
+    Random_seed($before);
+    is-deeply Random_seed(),$before,'global integer state replacement';
+}
+ok include_dir().IO.add('rmath-raku.h').f,'native header installed/source include directory';
+done-testing;

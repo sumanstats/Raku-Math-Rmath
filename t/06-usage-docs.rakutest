@@ -1,0 +1,37 @@
+use v6.d;
+use Test;
+use Math::Rmath::Registry;
+
+my $root=$?FILE.IO.parent.parent;
+my $process=run $*EXECUTABLE.Str,$root.add('tools/update-usage.raku').Str,'--check',:out,:err;
+my $message=$process.out.slurp-rest ~ $process.err.slurp-rest;
+is $process.exitcode,0,'generated end-user defaults match the live registry';
+diag $message if $process.exitcode;
+my $usage=$root.add('USAGE.md').slurp;
+my $after-start=$usage.split('<!-- BEGIN GENERATED ARGUMENT TABLE -->')[1];
+my $section=$after-start.split('<!-- END GENERATED ARGUMENT TABLE -->')[0];
+my @rows=$section.lines.grep(*.starts-with('| `'));
+is @rows.elems,specs().elems+3,'all native specifications and three composite forms documented';
+for specs().map({.<name>}).unique -> $name {
+    ok @rows.first(*.starts-with('| `' ~ $name ~ '`')).defined,"$name appears in argument reference";
+}
+my $normal=@rows.first(*.starts-with('| `rnorm` |'));
+ok $normal.contains('`n`'),'normal draw count is mandatory';
+ok $normal.contains('`mean=0`') && $normal.contains('`sd=1`'),'normal defaults documented';
+my $hyper=@rows.first(*.starts-with('| `rhyper` |'));
+ok $hyper.contains('`nn`, `m`, `n`, `k`'),'hypergeometric count distinct from population n';
+ok @rows.first(*.starts-with('| `dgamma` |')).contains('rate=not supplied'),'gamma alternative rate documented';
+ok @rows.first(*.starts-with('| `pnorm` |')).contains('lower_tail=True'),'probability tail default documented';
+ok @rows.first(*.starts-with('| `qnorm` |')).contains('log_p=False'),'quantile log input default documented';
+my $after-heading=$usage.split('## Complete public argument reference')[1];
+my $reference=$after-heading.split('## Understand the r* functions')[0];
+for $root.add('lib/Math/Rmath.rakumod').lines -> $line {
+    my $match=$line.match(/^'our '['proto ']?'sub '(<[\w\-]>+)/);
+    next unless $match.defined;
+    my $name=$match[0].Str;
+    ok $reference.contains('`' ~ $name ~ '(') ||
+        $reference.contains('| `' ~ $name ~ '`') ||
+        $reference.contains('`Math::Rmath::' ~ $name ~ '('),
+        "$name public function is present in the end-user reference";
+}
+done-testing;

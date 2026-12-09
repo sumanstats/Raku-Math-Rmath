@@ -1,0 +1,16 @@
+use v6.d;
+use Test;
+use Math::Rmath;
+for $?FILE.IO.parent.add('r-reference.tsv').lines.grep(!*.starts-with('#')) -> $line {
+    my ($kind,$normal_kind,$draws,$state)=$line.split("\t");
+    my $rng=RNG.new(:$kind,:$normal_kind,:seed(42));
+    my @values=|runif(4,:$rng).to_list, |rnorm(5,:$rng).to_list,
+        |rgamma(3,:shape(2),:$rng).to_list, |rpois(3,:lambda(2),:$rng).to_list;
+    my @expected=$draws.split(',').map(*.Num);
+    for @expected.kv -> $i,$want {
+        ok (@values[$i]-$want).abs <= 2e-13*(1+$want.abs),"$kind / $normal_kind draw $i matches R 4.6.2";
+    }
+    is-deeply $rng.state,$state.split(',').map(*.Int).Array,
+        "$kind / $normal_kind complete integer state matches R 4.6.2";
+}
+done-testing;

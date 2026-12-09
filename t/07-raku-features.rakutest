@@ -1,0 +1,296 @@
+use v6.d;
+use Test;
+use NativeCall;
+use Math::Rmath;
+use Math::Rmath::Native;
+
+sub values($v) { $v.to_arrayref }
+
+# --- 1. Bug-fix regressions ---
+{
+    my $a = mv(1, 2).inplace;
+    dies-ok { $a + mv(10, 20, 30, 40) }, 'inplace binary op rejects length growth';
+    dies-ok { $a + mv() }, 'inplace binary op rejects empty length mismatch';
+    is-deeply values($a), [1e0, 2e0], 'failed inplace binary op leaves vector untouched';
+    ok ($a + 10) === $a, 'matching-length inplace binary op mutates in place';
+    is-deeply values($a), [11e0, 12e0], 'matching-length inplace binary op updates values';
+
+    is-deeply values(mv(1, 2, 3, 4).select(* > 2)), [3e0, 4e0], '1-arg WhateverCode predicate in select';
+    is-deeply values(mv(1, 2, 3).select({ $_ != 2 })), [1e0, 3e0], '1-arg block predicate in select';
+    is-deeply values(mv(1, 2, 3).select_map(* * 10)), [10e0, 20e0, 30e0], '1-arg WhateverCode transform in select_map';
+
+    my $r = RNG.new(:seed(123));
+    my $lazy-state = gather { take $_ for $r.state.List };
+    my $r2 = RNG.new(seed => $lazy-state);
+    is-deeply values(runif(3, :rng($r))), values(runif(3, :rng($r2))), 'uncached Seq state accepted without double-consumption';
+    dies-ok { RNG.new(seed => mv(10403, 1, 2, 3)) }, 'MathVector rejected as RNG state';
+    dies-ok { $r.state(mv(10403, 1, 2, 3)) }, 'MathVector rejected in state setter';
+
+    {
+        my $*RMATH-RNG = 'not-an-rng';
+        dies-ok { runif(1) }, 'invalid $*RMATH-RNG throws instead of silently falling back';
+    }
+
+    throws-like { mv(1, 2, 3).quantile(:type('abc')) }, X::Rmath::InvalidArgument, 'non-numeric quantile type throws typed error';
+    throws-like { seq(-1e308, 1e308) }, X::Rmath::InvalidArgument, 'overflowing default seq throws typed error';
+    dies-ok { rbeta(0, :shape1([1, 2]), :shape2([1, 2, 3]), :ncp(1)) }, 'zero-draw composite validates cross-parameter recycling';
+    ok rkm_reduce(99, 0, CArray[num64].new(0e0), CArray[uint8].new(0)).isNaN, 'native rkm_reduce rejects out-of-range op';
+}
+
+# --- 2. Expressiveness: indexing, Range/Whatever slicing, pipes, operators, data-science methods ---
+{
+    my $v = mv(10, 20, 30, 40, 50);
+    is $v[0], 10e0, 'AT-POS first element';
+    is $v[*-1], 50e0, 'AT-POS WhateverCode last element';
+    is-deeply $v[1..3].List, (20e0, 30e0, 40e0), 'Positional Range subscript';
+    is $v.at(*-2), 40e0, 'at() supports WhateverCode';
+    is $v.elems, 5, 'elems equals length';
+    is $v.end, 4, 'end equals length - 1';
+
+    my $view = $v.slice(1..3);
+    $view.set(indices => 0, values => 25);
+    is $v[1], 25e0, 'Range slice returns a sharing view';
+    is-deeply values($v.slice(1..^4)), [25e0, 30e0, 40e0], 'exclusive Range slice';
+    is-deeply values($v.slice(3..*)), [40e0, 50e0], 'open-ended Range slice';
+    is-deeply values($v.slice(*-2, *-1)), [40e0, 50e0], 'WhateverCode slice indices';
+
+    my $pipe-sum = (mv(1, 2, 3, 4) ==> dnorm(:mean(2), :sd(1)) ==> sum());
+    is-approx $pipe-sum.to_scalar, dnorm(mv(1, 2, 3, 4), :mean(2), :sd(1)).sum.to_scalar, 'feed operator pipeline';
+
+    # Custom operators: dot product, approx equality, logical NOT
+    is (mv(1, 2, 3) ⋅ mv(4, 5, 6)).to_scalar, 32e0, 'Unicode dot product operator';
+    is dot(mv(1, 2, 3), mv(4, 5, 6)).to_scalar, 32e0, 'dot() free function';
+    is (mv(1, 2) ⋅ 3).to_scalar, 9e0, 'dot product with scalar recycling';
+    ok mv(1.0, 2.0) ≈ mv(1.0 + 1e-12, 2.0 - 1e-12), 'Unicode approx equality true within default tolerance';
+    nok mv(1.0, 2.0) ≈ mv(1.0, 2.1), 'Unicode approx equality false outside tolerance';
+    nok mv(1.0, NA) ≈ mv(1.0, NA), 'approx equality false on NA';
+    ok mv(1.0, 2.0).approx(mv(1.01, 2.01), :tol(0.05)), 'approx method accepts custom tolerance';
+    is-deeply values(¬mv(0, 1, 5, NA, NaN)), [1e0, 0e0, 0e0, NA, NA], 'Unicode three-valued logical NOT';
+
+    # Vector data-science methods
+    is-approx mv(3, 4).norm.to_scalar, 5e0, 'L2 norm';
+    is mv(3, -4).norm(1).to_scalar, 7e0, 'L1 norm';
+    is mv(3, -4).norm(Inf).to_scalar, 4e0, 'Inf norm';
+    is-approx mv(1e200, 1e200).norm.to_scalar, 2.sqrt * 1e200, 'L2 norm avoids overflow';
+    is-deeply values(mv(1, 2, 3, 4).cumsum), [1e0, 3e0, 6e0, 10e0], 'cumsum';
+    is-deeply values(mv(1, NA, 3).cumsum), [1e0, NA, NA], 'cumsum propagates NA';
+    is-deeply values(mv(1, NA, 3).cumsum(:na_rm)), [1e0, 1e0, 4e0], 'cumsum with na_rm';
+    is-deeply values(mv(1, 2, 3, 4).cumprod), [1e0, 2e0, 6e0, 24e0], 'cumprod';
+    is-deeply values(mv(10, 13, 19, 20).diff), [3e0, 6e0, 1e0], 'diff default lag 1';
+    is-deeply values(mv(10, 13, 19, 20).diff(:lag(2))), [9e0, 7e0], 'diff lag 2';
+    my $z = mv(2, 4, 6, 8).zscore;
+    is-approx $z.mean.to_scalar, 0e0, 1e-12, 'zscore mean is 0';
+    is-approx $z.sd.to_scalar, 1e0, 1e-12, 'zscore sd is 1';
+    is-approx cov(mv(1, 2, 3, 4), mv(2, 4, 6, 8)).to_scalar, 10/3, 'sample covariance';
+    is-approx cor(mv(1, 2, 3, 4), mv(2, 4, 6, 8)).to_scalar, 1e0, 'Pearson correlation +1';
+    is-approx mv(1, 2, NA, 4).cor(mv(2, 4, 99, 8), :na_rm).to_scalar, 1e0, 'pairwise correlation with na_rm';
+    is-deeply values(mv(1, NA, NaN, 2).drop_na), [1e0, 2e0], 'drop_na removes NA and NaN';
+    is-deeply values(mv(1, NA, NaN, 2).fill_na(0)), [1e0, 0e0, 0e0, 2e0], 'fill_na replaces NA and NaN';
+    my %sum = mv(1, 2, NA, 3, 4).summary(:na_rm);
+    is %sum<n>, 5, 'summary reports total length';
+    is %sum<na_count>, 1, 'summary reports NA count';
+    is %sum<median>, 2.5e0, 'summary reports median';
+    is %sum<mean>, 2.5e0, 'summary reports mean';
+}
+
+# --- 3. Extensibility: roles, Distribution, multi-dispatch, metaprogramming ---
+{
+    ok mv(1, 2) ~~ VectorLike, 'MathVector does VectorLike';
+    ok RNG.new(:seed(1)) ~~ RandomSource, 'RNG does RandomSource';
+
+    my $norm = dist('norm', :mean(10), :sd(2));
+    ok $norm ~~ ProbabilityDistribution, 'Dist does ProbabilityDistribution';
+    ok dist($norm) === $norm, 'dist() multi-dispatch passes through ProbabilityDistribution';
+    is-approx $norm.d(10).to_scalar, dnorm(10, :mean(10), :sd(2)).to_scalar, 'Dist.d matches dnorm';
+    is-approx $norm.p(10).to_scalar, 0.5e0, 'Dist.p matches pnorm';
+    is-approx $norm.q(0.5).to_scalar, 10e0, 'Dist.q matches qnorm';
+    my $r1 = RNG.new(:seed(99));
+    my $r2 = $r1.copy;
+    is-deeply values($norm.sample(5, :rng($r1))), values(rnorm(5, :mean(10), :sd(2), :rng($r2))), 'Dist.sample matches rnorm';
+    my $tuk = dist('tukey', :nmeans(4), :df(10));
+    ok $tuk.p(3).to_scalar > 0, 'Dist works for tukey p';
+    throws-like { $tuk.d(3) }, X::Rmath::Unsupported, 'Dist rejects unsupported mode';
+    dies-ok { dist('no_such_family') }, 'unknown distribution family rejected';
+
+    # Custom user distribution composing ProbabilityDistribution role
+    my class Degenerate does ProbabilityDistribution {
+        has $.value;
+        method family() { 'degenerate' }
+        method params() { { value => $!value } }
+        method d($x, *%o) { mv(|mv($x).to_list.map({ $_ == $!value ?? 1e0 !! 0e0 })) }
+        method p($q, *%o) { mv(|mv($q).to_list.map({ $_ >= $!value ?? 1e0 !! 0e0 })) }
+        method q($p, *%o) { mv(|($!value xx mv($p).length)) }
+        method r($n, *%o) { mv(|($!value xx $n)) }
+    }
+    my $deg = Degenerate.new(value => 7);
+    ok dist($deg) === $deg, 'custom ProbabilityDistribution accepted by dist()';
+    is-deeply $deg.lazy-sample(:batch(3)).head(5).List, (7e0, 7e0, 7e0, 7e0, 7e0), 'custom distribution inherits lazy-sample';
+
+    # Metaprogramming: is vectorized trait
+    sub logit($p) is vectorized { ($p / (1 - $p)).log }
+    my $lp = logit(mv(0.5, NA, 0.2));
+    ok $lp ~~ MathVector, 'vectorized trait returns MathVector';
+    is-approx $lp[0], 0e0, 'vectorized trait computes scalar formula';
+    is $lp[1], NA, 'vectorized trait propagates NA';
+    is-approx $lp[2], (0.2 / 0.8).log, 'vectorized trait computes third element';
+
+    sub affine($x, $y) is vectorized { 2 * $x + $y }
+    is-deeply values(affine(mv(1, 2, 3, 4), mv(10, 20))), [12e0, 24e0, 16e0, 28e0], 'multi-arg vectorized trait recycles';
+    dies-ok { affine(mv(1, 2, 3), mv(1, 2)) }, 'multi-arg vectorized trait rejects bad recycling';
+
+    # Introspection
+    my @reg = rmath-registry();
+    is @reg.elems, 130, 'rmath-registry exposes all 130 native specs';
+    my @dn = rmath-spec('dnorm');
+    is @dn.elems, 1, 'rmath-spec finds dnorm';
+    is-deeply @dn[0]<params>, ['x', 'mean', 'sd'], 'rmath-spec returns parameter names';
+}
+
+# --- 4. Collection processing: Iterable, hyper ops, lazy seqs, sets & bags ---
+{
+    my $v = mv(1, 2, 3, 4);
+    is-deeply (for @$v -> $x { $x * 2 }).List, (2e0, 4e0, 6e0, 8e0), 'for @$v iterates elements';
+    is-deeply $v.map(* + 10).List, (11e0, 12e0, 13e0, 14e0), 'Iterable .map works lazily';
+    is-deeply $v.grep(* > 2).List, (3e0, 4e0), 'Iterable .grep works';
+    is-deeply ($v »+» 10).List, (11e0, 12e0, 13e0, 14e0), 'hyper operator »+» works on MathVector';
+    is-deeply ($v».sqrt).List, (1e0, 2e0.sqrt, 3e0.sqrt, 2e0), 'hyper method ».sqrt works on MathVector elements';
+    is-deeply $v.hyper(:batch(2)).map(* * 3).List, (3e0, 6e0, 9e0, 12e0), 'parallel .hyper works on MathVector';
+
+    # Lazy sequences
+    is-deeply lazy-seq(0, :by(0.5), :to(2)).List, (0e0, 0.5e0, 1e0, 1.5e0, 2e0), 'bounded lazy-seq';
+    is-deeply lazy-seq(10, :by(-2)).head(4).List, (10e0, 8e0, 6e0, 4e0), 'infinite lazy-seq with head';
+    my $lr1 = RNG.new(:seed(55));
+    my $lr2 = $lr1.copy;
+    is-deeply $lr1.lazy-normal(:batch(4)).head(6).List,
+        rnorm(8, :rng($lr2)).slice('0:5').to_list, 'lazy-normal draws in deterministic batches';
+    my $lu1 = RNG.new(:seed(77));
+    my $lu2 = $lu1.copy;
+    is-deeply lazy-draw(&runif, :batch(3), :rng($lu1)).head(5).List,
+        runif(6, :rng($lu2)).slice('0:4').to_list, 'lazy-draw matches batched runif';
+
+    # Sets, Bags, Mixes
+    my $disc = mv(1, 2, 2, 3, NA, 2, NaN);
+    is $disc.Bag(:na_rm){2e0}, 3, 'Bag(:na_rm) counts frequencies';
+    nok ($disc.Bag(:na_rm){NA}:exists), 'Bag(:na_rm) excludes NA';
+    is $disc.value-counts(:na_rm){1e0}, 1, 'value-counts alias works';
+    is $disc.Set(:na_rm).elems, 3, 'Set(:na_rm) has 3 unique finite values';
+    is-deeply values($disc.unique(:na_rm)), [1e0, 2e0, 3e0], 'unique(:na_rm) preserves first-seen order';
+    is-deeply values(mv(bag(5, 5, 2)).sort), [2e0, 5e0, 5e0], 'mv() accepts Bag expanding multiplicity';
+    is-deeply values(mv(set(3, 1, 2)).sort), [1e0, 2e0, 3e0], 'mv() accepts Set';
+    is-deeply values(mv((1..4).map(* * 2))), [2e0, 4e0, 6e0, 8e0], 'mv() accepts Seq';
+}
+
+# --- 5. Concurrency: CMRG split streams, parallel/async simulate, Supply, parallel-apply ---
+{
+    my $cmrg = RNG.new(kind => "L'Ecuyer-CMRG", :seed(42));
+    my @streams = $cmrg.split(4);
+    is @streams.elems, 4, 'split creates 4 independent CMRG streams';
+    is-deeply @streams[0].state, $cmrg.state, 'first split stream matches base';
+    is-deeply @streams[1].state, $cmrg.copy.next_stream.state, 'second split stream matches next_stream';
+    my @subs = $cmrg.substreams(3);
+    is-deeply @subs[2].state, $cmrg.copy.next_substream.next_substream.state, 'substreams match next_substream';
+    throws-like { RNG.new(:seed(1)).split(2) }, X::Rmath::Unsupported, 'non-CMRG split rejected';
+
+    my @sim1 = parallel-simulate(4, -> $r, $i { rnorm(50, :mean($i), :rng($r)).mean.to_scalar }, :seed(2026));
+    my @sim2 = parallel-simulate(4, -> $r, $i { rnorm(50, :mean($i), :rng($r)).mean.to_scalar }, :seed(2026));
+    is-deeply @sim1, @sim2, 'parallel-simulate is deterministic across runs';
+    my @sim-one-arg = parallel-simulate(3, -> $r { runif(5, :rng($r)).sum.to_scalar }, :seed(2026));
+    is @sim-one-arg.elems, 3, 'parallel-simulate supports 1-arg worker';
+    my @promises = async-simulate(3, -> $r { rnorm(10, :rng($r)).mean.to_scalar }, :seed(2026));
+    ok @promises.all ~~ Promise, 'async-simulate returns Promises';
+    is await(@promises).elems, 3, 'async-simulate promises resolve';
+
+    # Supply streaming
+    my $sr1 = RNG.new(:seed(101));
+    my $sr2 = $sr1.copy;
+    my @batches;
+    react {
+        whenever $sr1.supply(5, &rnorm, :count(3)) -> $batch {
+            @batches.push($batch);
+        }
+    }
+    is @batches.elems, 3, 'Supply emitted 3 batches';
+    is-deeply values(mv(|@batches)), values(rnorm(15, :rng($sr2))), 'Supply batches match sequential stream';
+
+    # parallel-apply
+    my $big = seq(1, 100, :length(100));
+    my $par = parallel-apply($big, -> $chunk { $chunk.sqrt }, :chunks(4));
+    ok $par ≈ $big.sqrt, 'parallel-apply matches sequential computation';
+}
+
+# --- 6. Correlation coefficients: Pearson, Spearman, Kendall tau-b, Biweight midcorrelation ---
+{
+    my ($x1, $y1) = (mv(1, 2, 3, 4, 5, 6), mv(2, 4, 5, 4, 5, 7));
+    my ($x2, $y2) = (mv(1, 2, 2, 3, 3, 3, 4), mv(5, 3, 3, 4, 2, 2, 1));
+    my ($x3, $y3) = (mv(1, 2, 3, 4, 5, 6, 7, 8, 9, 10), mv(1, 2, 3, 4, 5, 6, 7, 8, 9, 1000));
+
+    # Exact R 4.6.2 reference checks (untied)
+    is-approx pearson_correlation_coef($x1, $y1).to_scalar, 0.878310065653680e0, 1e-12, 'Pearson untied matches R 4.6.2';
+    is-approx spearman_correlation_coef($x1, $y1).to_scalar, 0.853310335187925e0, 1e-12, 'Spearman untied matches R 4.6.2';
+    is-approx kendall_correlation_coef($x1, $y1).to_scalar, 0.787726361443376e0, 1e-12, 'Kendall untied matches R 4.6.2';
+    is-approx bi_correlation_coef($x1, $y1).to_scalar, 0.843715218146789e0, 1e-12, 'Biweight midcorrelation untied';
+
+    # Exact R 4.6.2 reference checks (tied)
+    is-approx $x2.pearson_correlation_coef($y2).to_scalar, -0.816160781373763e0, 1e-12, 'Pearson tied method matches R 4.6.2';
+    is-approx $x2.spearman_correlation_coef($y2).to_scalar, -0.781271332315874e0, 1e-12, 'Spearman tied method matches R 4.6.2';
+    is-approx $x2.kendall_correlation_coef($y2).to_scalar, -0.723339349297054e0, 1e-12, 'Kendall tied method matches R 4.6.2';
+    is-approx $x2.bi_correlation_coef($y2).to_scalar, -0.663489486802962e0, 1e-12, 'Biweight midcorrelation tied method';
+
+    # Outlier robustness: bicor >> Pearson
+    my $p-out = pearson_correlation_coef($x3, $y3).to_scalar;
+    my $b-out = bi_correlation_coef($x3, $y3).to_scalar;
+    is-approx $p-out, 0.529213246711001e0, 1e-12, 'Pearson degrades under extreme outlier';
+    is-approx spearman_correlation_coef($x3, $y3).to_scalar, 1e0, 1e-12, 'Spearman invariant to monotonic outlier';
+    is-approx kendall_correlation_coef($x3, $y3).to_scalar, 1e0, 1e-12, 'Kendall invariant to monotonic outlier';
+    ok $b-out > 0.85 && $b-out > $p-out + 0.3, 'Biweight midcorrelation resists extreme outlier';
+
+    # cor(:method(...)) dispatch matches dedicated functions
+    is-approx cor($x2, $y2, :method('pearson')).to_scalar, pearson_correlation_coef($x2, $y2).to_scalar, 1e-15, 'cor(:method<pearson>)';
+    is-approx cor($x2, $y2, :method('spearman')).to_scalar, spearman_correlation_coef($x2, $y2).to_scalar, 1e-15, 'cor(:method<spearman>)';
+    is-approx cor($x2, $y2, :method('kendall')).to_scalar, kendall_correlation_coef($x2, $y2).to_scalar, 1e-15, 'cor(:method<kendall>)';
+    is-approx cor($x2, $y2, :method('bicor')).to_scalar, bi_correlation_coef($x2, $y2).to_scalar, 1e-15, 'cor(:method<bicor>)';
+    is-approx cor($x2, $y2, :method('biweight')).to_scalar, bi_correlation_coef($x2, $y2).to_scalar, 1e-15, 'cor(:method<biweight>)';
+
+    # NA / NaN handling across all 4 correlation functions
+    my $xn = mv(1, 2, NA, 3, 4, NaN, 5, 6);
+    my $yn = mv(2, 4, 99, 5, 4, 100, 5, 7);
+    for &pearson_correlation_coef, &spearman_correlation_coef, &kendall_correlation_coef, &bi_correlation_coef -> &fn {
+        is fn($xn, $yn).to_scalar, NA, "{&fn.name} propagates NA (dominating NaN)";
+        ok fn(mv(1, 2, NaN, 4), mv(2, 4, 6, 8)).to_scalar.isNaN, "{&fn.name} propagates NaN";
+        is-approx fn($xn, $yn, :na_rm).to_scalar, fn($x1, $y1).to_scalar, 1e-12, "{&fn.name} pairwise :na_rm matches clean data";
+        is fn(mv(1, NA), mv(2, 3), :na_rm).to_scalar, NA, "{&fn.name} returns NA with fewer than 2 complete pairs";
+        ok fn(mv(5, 5, 5, 5), mv(1, 2, 3, 4)).to_scalar.isNaN, "{&fn.name} returns NaN for constant vector";
+    }
+
+    # Validation edge cases
+    throws-like { cor($x1, $y1, :method('unknown')) }, X::Rmath::InvalidArgument, 'unknown correlation method rejected';
+    throws-like { bi_correlation_coef($x1, $y1, :c(0)) }, X::Rmath::Domain, 'non-positive bicor tuning constant rejected';
+    throws-like { bi_correlation_coef($x1, $y1, :c(Inf)) }, X::Rmath::Domain, 'infinite bicor tuning constant rejected';
+    dies-ok { pearson_correlation_coef(mv(1, 2, 3), mv(1, 2)) }, 'mismatched correlation lengths rejected';
+}
+
+# --- 7. C-boundary NULL safety, DESTROY idempotency, and empty Range slices ---
+{
+    is rkm_rng_seed(Pointer, 1), 0, 'C boundary rejects NULL handle in rkm_rng_seed';
+    is rkm_rng_switch(Pointer, Pointer), 0, 'C boundary rejects NULL handles in rkm_rng_switch';
+    ok !rkm_rng_copy(Pointer), 'C boundary rejects NULL handle in rkm_rng_copy';
+    is rkm_rng_normal(Pointer, 4), 0, 'C boundary rejects NULL handle in rkm_rng_normal';
+    ok rkm_rng_cache(Pointer, 0, 0e0).isNaN, 'C boundary returns NaN for NULL handle in rkm_rng_cache';
+    is rkm_rng_state(Pointer, CArray[int32], 626, 0), 0, 'C boundary rejects NULL handle/buffer in rkm_rng_state';
+    is rkm_rng_jump(Pointer, 0), 0, 'C boundary rejects NULL handle in rkm_rng_jump';
+    is rkm_multinom(1, 5, 2, CArray[num64], Pointer, CArray[num64]), 0, 'C boundary rejects NULL buffers in rkm_multinom';
+    ok rkm_reduce(0, 1, CArray[num64], CArray[uint8]).isNaN, 'C boundary rejects NULL buffers in rkm_reduce';
+    is rkm_order(1, CArray[num64], CArray[uint8], 1, 0, CArray[int64]), 0, 'C boundary rejects NULL buffers in rkm_order';
+
+    # Explicit DESTROY followed by a second DESTROY must not double-free
+    my $ephemeral = RNG.new(:seed(7));
+    lives-ok { $ephemeral.DESTROY; $ephemeral.DESTROY }, 'RNG DESTROY clears handle and avoids double-free';
+
+    # Empty Range slices do not wrap negative end indices
+    my $v = mv(10, 20, 30);
+    is $v.slice(0..^0).length, 0, '0..^0 exclusive empty Range returns empty vector';
+    is $v.slice(3..1).length, 0, 'reversed empty Range 3..1 returns empty vector';
+    is mv().slice(0..*).length, 0, '0..* on empty vector returns empty vector';
+}
+
+done-testing;

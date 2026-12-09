@@ -1,0 +1,73 @@
+name: Raku NativeCall
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Raku/setup-raku@v1
+        with:
+          raku-version: latest
+      - name: Locate module in monorepo or standalone distribution
+        shell: bash
+        run: |
+          if [ -f raku/Math-Rmath/META6.json ]; then
+            echo "MODULE_DIR=raku/Math-Rmath" >> "$GITHUB_ENV"
+          else
+            echo "MODULE_DIR=." >> "$GITHUB_ENV"
+          fi
+      - name: Install macOS GCC and build tools
+        if: runner.os == 'macOS'
+        run: |
+          brew install gcc cmake ninja
+          cc=""
+          for candidate in "$(brew --prefix gcc)"/bin/gcc-[0-9]*; do
+            if [ -x "$candidate" ]; then
+              cc="$candidate"
+              break
+            fi
+          done
+          test -n "$cc" || { echo "Homebrew GCC not found" >&2; exit 1; }
+          echo "CC=$cc" >> "$GITHUB_ENV"
+      - name: Install Linux build tools
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y gcc cmake ninja-build
+      - uses: msys2/setup-msys2@v2
+        if: runner.os == 'Windows'
+        with:
+          msystem: UCRT64
+          path-type: inherit
+          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja
+      - name: Build and test Unix
+        if: runner.os != 'Windows'
+        working-directory: ${{ env.MODULE_DIR }}
+        run: |
+          raku tools/build.raku
+          raku tools/test.raku
+          raku tools/update-usage.raku --check
+          raku -Ilib examples/EXAMPLES.raku
+          zef --install-to="inst#$PWD/build/ci-installed" install .
+          raku -I"inst#$PWD/build/ci-installed" -e 'use Math::Rmath; die unless runif(1, :rng(RNG.new(:seed(123)))).to_scalar == 0.28757752012461424e0'
+      - name: Build and test Windows
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: |
+          cd "$MODULE_DIR"
+          export CC=gcc
+          raku tools/build.raku
+          raku tools/test.raku
+          raku tools/update-usage.raku --check
+          raku -Ilib examples/EXAMPLES.raku
+          zef --install-to="inst#$PWD/build/ci-installed" install .
+          raku -I"inst#$PWD/build/ci-installed" -e 'use Math::Rmath; die unless runif(1, :rng(RNG.new(:seed(123)))).to_scalar == 0.28757752012461424e0'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rmath-raku-${{ runner.os }}-${{ runner.arch }}
+          path: ${{ env.MODULE_DIR }}/resources/libraries/*
