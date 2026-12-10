@@ -1,0 +1,424 @@
+use v6.d;
+# Adversarial, property-based, and invariant tests independent of static R/Perl fixtures.
+use Test;
+use NativeCall;
+use Math::Rmath;
+use Math::Rmath::Native;
+
+sub values($v) { $v.to_arrayref }
+
+sub approx-eq($got, $want, $tol = 1e-12 --> Bool) {
+    return False if $got === NA || $want === NA || $got.isNaN || $want.isNaN;
+    ($got - $want).abs <= $tol * (1e0 + $want.abs);
+}
+
+# --- 1. Discrete PMF/CDF conservation and generalized-inverse quantile laws ---
+subtest 'Discrete PMF/CDF conservation and quantile inverse laws', {
+    my @finite-discrete = (
+        ['binom',    0..12,  %(size => 12, prob => 0.37)],
+        ['hyper',    0..7,   %(m => 9, n => 14, k => 7)],
+        ['wilcox',   0..20,  %(m => 4, n => 5)],
+        ['signrank', 0..21,  %(n => 6)],
+    );
+
+    for @finite-discrete -> ($fam, $support, %params) {
+        my $d = dist($fam, |%params);
+        my $xs = mv($support.List);
+        my $pmf = $d.d($xs);
+        my $cdf = $d.p($xs);
+        my $ucdf = $d.p($xs, :!lower_tail);
+
+        ok approx-eq($pmf.sum.to_scalar, 1e0, 1e-12), "$fam PMF sums to 1 over full support";
+        ok approx-eq($cdf.at(*-1), 1e0, 1e-12), "$fam CDF reaches 1 at upper support bound";
+
+        my $monotone = True;
+        my $diff-matches = True;
+        my $tail-sum = True;
+        for ^$xs.length -> $i {
+            my $prev = $i == 0 ?? 0e0 !! $cdf.at($i - 1);
+            my $cur = $cdf.at($i);
+            $monotone = False if $cur < $prev - 1e-15;
+            $diff-matches = False unless approx-eq($cur - $prev, $pmf.at($i), 1e-11);
+            $tail-sum = False unless approx-eq($cur + $ucdf.at($i), 1e0, 1e-12);
+        }
+        ok $monotone, "$fam CDF is monotonically non-decreasing";
+        ok $diff-matches, "$fam CDF step differences equal PMF across support";
+        ok $tail-sum, "$fam lower_tail + upper_tail == 1 across support";
+
+        # Generalized inverse law: F(q(u) - 1) < u <= F(q(u)) for u in (0, 1)
+        my @probs = (0.001, 0.05, 0.25, 0.5, 0.75, 0.95, 0.999);
+        my $inv-ok = True;
+        for @probs -> $u {
+            my $q = $d.q($u).to_scalar;
+            my $fq = $d.p($q).to_scalar;
+            my $fq-prev = $q <= $support.min ?? 0e0 !! $d.p($q - 1).to_scalar;
+            $inv-ok = False unless $fq-prev < $u + 1e-12 && $u <= $fq + 1e-12;
+        }
+        ok $inv-ok, "$fam quantile satisfies generalized inverse inequality";
+        is $d.q(0).to_scalar, $support.min.Num, "$fam q(0) equals lower support bound";
+        is $d.q(1).to_scalar, $support.max.Num, "$fam q(1) equals upper support bound";
+    }
+};
+
+# --- 2. Continuous density as numerical derivative of CDF and deep-tail log stability ---
+subtest 'Continuous CDF derivative equals density and deep-tail log stability', {
+    my @continuous-deriv = (
+        ['norm',    [-2.5, 0.3, 4.1],   %(mean => -0.7, sd => 1.8)],
+        ['gamma',   [0.4, 2.2, 7.5],    %(shape => 2.7, rate => 1.3)],
+        ['beta',    [0.15, 0.5, 0.85],  %(shape1 => 2.3, shape2 => 4.1)],
+        ['chisq',   [0.8, 4.5, 11.0],   %(df => 5, ncp => 2.4)],
+        ['beta',    [0.2, 0.6, 0.85],   %(shape1 => 2.5, shape2 => 3.5, ncp => 1.8)],
+        ['f',       [0.5, 1.8, 4.2],    %(df1 => 4, df2 => 9, ncp => 1.6)],
+        ['t',       [-1.5, 0.4, 2.7],   %(df => 7, ncp => 1.2)],
+        ['weibull', [0.6, 2.1, 4.0],    %(shape => 1.9, scale => 2.5)],
+        ['logis',   [-3.0, 0.5, 3.2],   %(location => 0.4, scale => 1.7)],
+    );
+
+    my $h = 1e-6;
+    for @continuous-deriv -> ($fam, @xs, %params) {
+        my $d = dist($fam, |%params);
+        my $label = %params<ncp>:exists ?? "{$fam}(ncp)" !! $fam;
+        for @xs -> $x {
+            my $num-deriv = ($d.p($x + $h).to_scalar - $d.p($x - $h).to_scalar) / (2e0 * $h);
+            my $dens = $d.d($x).to_scalar;
+            ok approx-eq($num-deriv, $dens, 1e-5), "$label numerical d/dx CDF($x) matches density";
+        }
+    }
+
+    # Deep tail where linear density underflows to 0 but log density/CDF/quantile stay accurate
+    is dnorm(40).to_scalar, 0e0, 'dnorm(40) underflows to 0 in linear scale';
+    my $expected-log-d40 = -800e0 - 0.5e0 * (2e0 * pi).log;
+    ok approx-eq(dnorm(40, :log).to_scalar, $expected-log-d40, 1e-12), 'dnorm(40, :log) stays finite and exact';
+    my $lp = pnorm(-40, :log_p).to_scalar;
+    ok $lp.abs != Inf && !$lp.isNaN && $lp < -800e0, 'pnorm(-40, :log_p) stays finite in deep lower tail';
+    ok approx-eq(qnorm($lp, :log_p).to_scalar, -40e0, 1e-10), 'qnorm(pnorm(-40, :log_p), :log_p) round-trips';
+    ok approx-eq(pnorm(40, :!lower_tail, :log_p).to_scalar, $lp, 1e-12), 'normal upper/lower deep log-tails are symmetric';
+};
+
+# --- 3. Cross-family mathematical identities (oracle-free) ---
+subtest 'Cross-family distribution and special-function identities', {
+    my $xs = mv(0.25, 1.0, 2.5, 6.0);
+
+    # Gamma rate vs scale equivalence
+    ok dgamma($xs, :shape(3.2), :rate(2.5)) ≈ dgamma($xs, :shape(3.2), :scale(0.4)), 'dgamma rate == 1/scale';
+    ok pgamma($xs, :shape(3.2), :rate(2.5)) ≈ pgamma($xs, :shape(3.2), :scale(0.4)), 'pgamma rate == 1/scale';
+
+    # Exp(r) == Gamma(1, rate=r) == Weibull(1, scale=1/r)
+    ok dexp($xs, :rate(1.7)) ≈ dgamma($xs, :shape(1), :rate(1.7)), 'Exp(r) density equals Gamma(1, rate=r)';
+    ok pexp($xs, :rate(1.7)) ≈ pweibull($xs, :shape(1), :scale(1 / 1.7)), 'Exp(r) CDF equals Weibull(1, scale=1/r)';
+
+    # Chisq(df=k) == Gamma(shape=k/2, scale=2)
+    ok dchisq($xs, :df(7)) ≈ dgamma($xs, :shape(3.5), :scale(2)), 'Chisq(7) density equals Gamma(3.5, scale=2)';
+    ok pchisq($xs, :df(7)) ≈ pgamma($xs, :shape(3.5), :scale(2)), 'Chisq(7) CDF equals Gamma(3.5, scale=2)';
+
+    # Student-t(df=1) == Cauchy(0, 1)
+    my $tx = mv(-3.0, -0.5, 0.0, 0.7, 4.0);
+    ok dt($tx, :df(1)) ≈ dcauchy($tx, :location(0), :scale(1)), 't(df=1) density equals Cauchy(0, 1)';
+    ok pt($tx, :df(1)) ≈ pcauchy($tx, :location(0), :scale(1)), 't(df=1) CDF equals Cauchy(0, 1)';
+
+    # F(1, v) at x^2 equals 2 * pt(x, v) - 1 for x > 0
+    my $pos = mv(0.5, 1.5, 3.0);
+    ok pf($pos * $pos, :df1(1), :df2(9)) ≈ (2 * pt($pos, :df(9)) - 1), 'F(1, v) CDF at x^2 matches two-sided t(v)';
+
+    # Beta(1, 1) == Uniform(0, 1)
+    my $u = mv(0.1, 0.4, 0.9);
+    ok dbeta($u, :shape1(1), :shape2(1)) ≈ dunif($u, :min(0), :max(1)), 'Beta(1,1) equals Uniform(0,1)';
+    ok pbeta($u, :shape1(1), :shape2(1)) ≈ punif($u, :min(0), :max(1)), 'Beta(1,1) CDF equals Uniform(0,1)';
+
+    # NBinom(size=r, prob=p) == NBinom(size=r, mu=r*(1-p)/p)
+    my $k = mv(0, 1, 4, 9);
+    my ($r, $p) = (5, 0.4);
+    my $mu = $r * (1 - $p) / $p;
+    ok dnbinom($k, :size($r), :prob($p)) ≈ dnbinom($k, :size($r), :mu($mu)), 'dnbinom prob and mu parameterizations agree';
+    ok pnbinom($k, :size($r), :prob($p)) ≈ pnbinom($k, :size($r), :mu($mu)), 'pnbinom prob and mu parameterizations agree';
+
+    # Special function identities
+    ok beta(2.5, :b(3.5)) ≈ (gamma(2.5) * gamma(3.5) / gamma(6.0)), 'beta(a,b) == gamma(a)*gamma(b)/gamma(a+b)';
+    ok lbeta(12.5, :b(18.5)) ≈ (lgamma(12.5) + lgamma(18.5) - lgamma(31.0)), 'lbeta == lgamma(a)+lgamma(b)-lgamma(a+b)';
+    ok besselI(2.0, :nu(1.5), :expon_scaled) ≈ (besselI(2.0, :nu(1.5)) * (-2e0).exp), 'besselI expon_scaled == exp(-x)*besselI';
+    ok besselK(2.0, :nu(1.5), :expon_scaled) ≈ (besselK(2.0, :nu(1.5)) * 2e0.exp), 'besselK expon_scaled == exp(x)*besselK';
+
+    # Overflow-free log-domain identities
+    is log1pexp(1000).to_scalar, 1000e0, 'log1pexp(1000) avoids exp overflow';
+    ok approx-eq(logspace_add(500, :logy(502)).to_scalar, 502e0 + log1pexp(-2).to_scalar, 1e-12),
+        'logspace_add matches shifted log1pexp without overflow';
+};
+
+# --- 4. Empirical Monte Carlo moment checks for composite & noncentral generators ---
+subtest 'Empirical Monte Carlo verification of noncentral and multinomial generators', {
+    my $rng = RNG.new(kind => "L'Ecuyer-CMRG", :seed(202612));
+    my $n = 20_000;
+
+    # Noncentral chi-squared: E[X] = df + ncp, Var[X] = 2*(df + 2*ncp)
+    my $nc-chi = rchisq($n, :df(5), :ncp(3), :$rng);
+    my $chi-mean = $nc-chi.mean.to_scalar;
+    my $chi-se = (2 * (5 + 6) / $n).sqrt;
+    ok ($chi-mean - 8e0).abs < 4 * $chi-se, "rchisq(:ncp) empirical mean ($chi-mean) within 4 SE of 8";
+
+    # Noncentral t (composite): E[T] = ncp * sqrt(df/2) * Gamma((df-1)/2) / Gamma(df/2)
+    my ($df, $ncp) = (10, 2.0);
+    my $nc-t = rt($n, :$df, :$ncp, :$rng);
+    my $expected-t-mean = $ncp * ($df / 2).sqrt * (lgamma(($df - 1) / 2).to_scalar - lgamma($df / 2).to_scalar).exp;
+    ok ($nc-t.mean.to_scalar - $expected-t-mean).abs < 0.08, 'composite rt(:ncp) empirical mean matches theory';
+
+    # Noncentral F (composite): E[F] = df2*(df1 + ncp) / (df1*(df2 - 2)) for df2 > 2
+    my ($df1, $df2, $fncp) = (6, 20, 4.0);
+    my $nc-f = rf($n, :$df1, :$df2, :ncp($fncp), :$rng);
+    my $expected-f-mean = $df2 * ($df1 + $fncp) / ($df1 * ($df2 - 2));
+    ok ($nc-f.mean.to_scalar - $expected-f-mean).abs < 0.08, 'composite rf(:ncp) empirical mean matches theory';
+
+    # Noncentral Beta (composite): empirical CDF at median matches pbeta(:ncp)
+    my $nc-b = rbeta($n, :shape1(3), :shape2(4), :ncp(2.5), :$rng);
+    my $emp-cdf = ($nc-b <= 0.5).mean.to_scalar;
+    my $theo-cdf = pbeta(0.5, :shape1(3), :shape2(4), :ncp(2.5)).to_scalar;
+    ok ($emp-cdf - $theo-cdf).abs < 0.02, 'composite rbeta(:ncp) empirical CDF matches pbeta(:ncp)';
+
+    # Multinomial with huge unnormalized weights that overflow plain double sum (bridge.c rescaling branch)
+    my $huge-mult = rmultinom(500, :size(100), :prob([1e308, 1e308]), :$rng);
+    is $huge-mult.length, 1000, 'rmultinom handles huge weights overflowing plain double sum';
+    my $c0-mean = $huge-mult.slice('0:-1:2').mean.to_scalar;
+    ok ($c0-mean - 50e0).abs < 3.0, "rmultinom huge-weight mean ($c0-mean) near 50";
+};
+
+# --- 5. Adversarial numerical & floating-point invariants ---
+subtest 'Adversarial numerical stability and algebraic invariants', {
+    # Exact sum/mean order invariance across catastrophic cancellation + least subnormal (5e-324)
+    my @base = (1e16, 1e0, -1e16, 1e-16, -1e-16, 5e-324, 1e-300, -1e-300);
+    my @perm1 = (5e-324, -1e16, 1e-300, 1e-16, 1e16, -1e-300, 1e0, -1e-16);
+    my @perm2 = (1e0, 1e16, 1e-16, 5e-324, -1e-16, -1e16, -1e-300, 1e-300);
+    my $s0 = mv(@base).sum.to_scalar;
+    is mv(@perm1).sum.to_scalar, $s0, 'exact sum is bit-identical under permutation (perm1)';
+    is mv(@perm2).sum.to_scalar, $s0, 'exact sum is bit-identical under permutation (perm2)';
+    is $s0, 1e0, 'exact sum cancels 1e16 and preserves 1e0';
+
+    # Subnormal SD and zero-spread extreme variance
+    ok mv(5e-324, 1e-323).sd.to_scalar > 0, 'SD of binary64 subnormals does not underflow to 0';
+    is mv(1e308, 1e308).var.to_scalar, 0e0, 'variance of identical 1e308 values is 0 (no overflow)';
+    is mv(1e308, 1e308).sd.to_scalar, 0e0, 'SD of identical 1e308 values is 0';
+
+    # Signed zero handling
+    is mv(-0e0, 0e0, 1e0).unique.length, 2, 'unique collapses -0 and +0';
+    is-deeply values(mv(-0e0, 0e0).order), [0e0, 1e0], 'order preserves original index stability for -0 and +0';
+    ok (mv(1) % 0).to_scalar.isNaN, 'remainder by 0 is NaN';
+    is (mv(-0e0) % 1).to_scalar, 0e0, 'floor remainder of -0 by 1 is 0';
+
+    # Correlation algebraic invariants across all 4 methods
+    my $x = mv(1.2, 3.5, 2.1, 7.8, 5.4, 9.1, 4.3, 6.6);
+    my $y = mv(2.4, 1.9, 5.2, 8.1, 6.3, 11.0, 3.8, 7.2);
+    for <pearson spearman kendall bicor> -> $m {
+        my $rxy = cor($x, $y, :method($m)).to_scalar;
+        my $ryx = cor($y, $x, :method($m)).to_scalar;
+        ok approx-eq($rxy, $ryx, 1e-13), "$m correlation is symmetric";
+        ok $rxy >= -1e0 && $rxy <= 1e0, "$m correlation stays in [-1, 1]";
+
+        my $raff = cor($x * 3.5 + 100, $y * 0.2 - 50, :method($m)).to_scalar;
+        ok approx-eq($raff, $rxy, 1e-11), "$m correlation is invariant to positive affine transforms";
+
+        my $rneg = cor($x * -2.0 + 7, $y, :method($m)).to_scalar;
+        ok approx-eq($rneg, -$rxy, 1e-11), "$m correlation flips sign under negative linear scale";
+    }
+
+    # Monotonic nonlinear transform: rank correlations invariant, Pearson changes
+    my $ex = $x.exp;
+    ok approx-eq(spearman_correlation_coef($ex, $y).to_scalar, spearman_correlation_coef($x, $y).to_scalar, 1e-13),
+        'Spearman is invariant to strictly monotonic exp(x)';
+    ok approx-eq(kendall_correlation_coef($ex, $y).to_scalar, kendall_correlation_coef($x, $y).to_scalar, 1e-13),
+        'Kendall is invariant to strictly monotonic exp(x)';
+    ok (pearson_correlation_coef($ex, $y).to_scalar - pearson_correlation_coef($x, $y).to_scalar).abs > 0.01,
+        'Pearson changes under nonlinear exp(x)';
+
+    # Covariance identities and Cauchy-Schwarz
+    ok approx-eq(cov($x, $x).to_scalar, $x.var.to_scalar, 1e-12), 'cov(x, x) == var(x)';
+    ok approx-eq(cov($x * 4, $y * 4).to_scalar, 16 * cov($x, $y).to_scalar, 1e-12), 'cov(k*x, k*y) == k^2 * cov(x, y)';
+    ok cov($x, $y).to_scalar.abs <= $x.sd.to_scalar * $y.sd.to_scalar + 1e-12, 'Cauchy-Schwarz: |cov(x,y)| <= sd(x)*sd(y)';
+
+    # Overflow-safe fivenum midpoint, scaled covariance, and extreme-range Pearson regressions
+    ok approx-eq(fivenum(mv(1e308, 1e308, 1e308, 1e308)).at(2), 1e308, 1e-12),
+        'fivenum midpoint does not overflow for identical values near DBL_MAX';
+    ok approx-eq(fivenum(mv(1e308, 1.2e308, 1.4e308, 1.6e308)).at(2), 1.3e308, 1e-12),
+        'fivenum midpoint does not overflow for distinct values near DBL_MAX';
+
+    my $big-x = mv(0e0, 0e0, 2e154, 2e154);
+    ok approx-eq(cov($big-x, $big-x).to_scalar, $big-x.var.to_scalar, 1e-12),
+        'cov(x, x) matches scaled var(x) when unscaled sum overflows double';
+    ok approx-eq(cov(mv(0e0, 1e-160), mv(0e0, 1e-160)).to_scalar, mv(0e0, 1e-160).var.to_scalar, 1e-12),
+        'cov(x, x) preserves subnormal covariance';
+
+    my $asym = mv(-1.5e308, 1.5e308, 1.5e308);
+    ok approx-eq(pearson_correlation_coef($asym, $asym).to_scalar, 1e0, 1e-12),
+        'Pearson correlation survives asymmetric extreme-range centering without overflow';
+    ok approx-eq(pearson_correlation_coef($asym, -$asym).to_scalar, -1e0, 1e-12),
+        'Pearson correlation returns -1 for negated asymmetric extreme-range vector';
+};
+
+# --- 6. View aliasing, lifetime, overlapping :out, inplace rollback, and 3-valued logic ---
+subtest 'View aliasing, overlapping output buffers, and three-valued logic laws', {
+    # Overlapping shared-view :out must snapshot inputs before writing
+    my $buf = mv(1, 2, 3, 4, 5);
+    my $src = $buf.slice('0:2');
+    my $dst = $buf.slice('1:3');
+    my $expected = dnorm(mv(1, 2, 3)).to_arrayref;
+    my $ret = dnorm($src, :out($dst));
+    ok $ret === $dst, 'overlapping :out returns destination view';
+    is-deeply values($dst), $expected, 'overlapping :out does not corrupt unread source elements';
+    is $buf.at(0), 1e0, 'element before overlapping :out view untouched';
+    is $buf.at(4), 5e0, 'element after overlapping :out view untouched';
+
+    # Chained views of views across bitmap byte boundaries
+    my $root = mv(0 .. 19);
+    my $v1 = $root.slice('3:16');
+    my $v2 = $v1.slice('5:11');     # root indices 8..14
+    my $v3 = $v2.slice(1..4);       # root indices 9..12
+    $v3.set(indices => [0, 3], values => [NA, 999]);
+    is $root.at(9), NA, 'chained view NA write propagates to root across byte boundary';
+    is $root.at(12), 999e0, 'chained view numeric write propagates to root';
+    is $root.at(8), 8e0, 'adjacent root element before chained view unchanged';
+    is $root.at(13), 13e0, 'adjacent root element after chained view unchanged';
+
+    # View survives after parent variable goes out of scope
+    my $orphan = do {
+        my $tmp = mv(100 .. 125);
+        $tmp.slice('10:15');
+    };
+    my $desc = $orphan.as_native;
+    is $desc<validity_bit_offset>, 2, 'orphaned view retains exact bitmap bit offset (10 % 8 == 2)';
+    is-deeply values($orphan), [110e0, 111e0, 112e0, 113e0, 114e0, 115e0], 'orphaned view reads intact after parent leaves scope';
+
+    # Failed inplace operation must not partially mutate target
+    my $inp = mv(0.25, 2.0).inplace;
+    dies-ok { qnorm($inp) }, 'invalid quantile probability throws on inplace vector';
+    is-deeply values($inp), [0.25e0, 2.0e0], 'failed inplace native call leaves vector unmodified';
+    $inp.not_inplace;
+
+    # Exhaustive Kleene 3-valued logic truth table & De Morgan laws
+    my $a = mv(0, 0, 0, 1, 1, 1, NA, NA, NA);
+    my $b = mv(0, 1, NA, 0, 1, NA, 0, 1, NA);
+    is-deeply values($a +& $b), [0e0, 0e0, 0e0, 0e0, 1e0, NA, 0e0, NA, NA], 'exhaustive 3-valued AND truth table';
+    is-deeply values($a +| $b), [0e0, 1e0, NA, 1e0, 1e0, 1e0, NA, 1e0, NA], 'exhaustive 3-valued OR truth table';
+    is-deeply values(¬($a +& $b)), values((¬$a) +| (¬$b)), 'De Morgan law: NOT(a AND b) == (NOT a) OR (NOT b)';
+    is-deeply values(¬($a +| $b)), values((¬$a) +& (¬$b)), 'De Morgan law: NOT(a OR b) == (NOT a) AND (NOT b)';
+};
+
+# --- 7. Adversarial RNG state validation, callback contracts, and concurrency ---
+subtest 'Adversarial RNG state validation, callback guards, and mixed concurrency', {
+    # Reject invalid uniform callback outputs without stranding the global lock
+    my $healthy = RNG.new(:seed(7));
+    for (0e0, 1e0, -0.5e0, 1.5e0, NaN, Inf, -Inf, NA, 'not-a-number') -> $bad-val {
+        my $r = RNG.new(kind => 'user-supplied', uniform => sub { $bad-val });
+        dies-ok { runif(1, :rng($r)) }, "uniform callback returning {$bad-val.gist} is rejected";
+    }
+    for (NaN, Inf, -Inf, NA) -> $bad-norm {
+        my $r = RNG.new(normal_kind => 'user-supplied', normal => sub { $bad-norm });
+        dies-ok { rnorm(1, :rng($r)) }, "normal callback returning {$bad-norm.gist} is rejected";
+    }
+    lives-ok { runif(2, :rng($healthy)) }, 'global native lock remains healthy after repeated callback failures';
+
+    # Lazy normal-callback registration via normal_kind() works across draws, copy, and state restore
+    my $late = RNG.new(:seed(19));
+    $late.normal_kind('user-supplied', :normal(sub { 1.25e0 }));
+    is-deeply values(rnorm(2, :mean(10), :sd(2), :rng($late))), [12.5e0, 12.5e0],
+        'lazily registered normal callback produces expected draws';
+    my $late-copy = $late.copy;
+    is-deeply values(rnorm(2, :mean(10), :sd(2), :rng($late-copy))), [12.5e0, 12.5e0],
+        'copied RNG preserves lazily registered normal callback';
+    my @late-state = $late.state.List;
+    $late.normal_kind('Inversion');
+    $late.state(@late-state);
+    is $late.normal_kind, 'user-supplied', 'restoring USER_NORM state re-enables lazily registered normal callback';
+    is-deeply values(rnorm(1, :mean(10), :sd(2), :rng($late))), [12.5e0],
+        'restored USER_NORM state invokes lazily registered normal callback';
+
+    # Corrupted integer states across every built-in uniform RNG kind
+    my @corrupt-states = (
+        ['Wichmann-Hill',        [10400, 0, 1, 1],            'zero word'],
+        ['Wichmann-Hill',        [10400, 30269, 1, 1],        'word >= modulus'],
+        ['Marsaglia-Multicarry', [10401, 0, 1],               'zero word'],
+        ['Super-Duper',          [10402, 1, 2],               'even congruential word'],
+        ['Mersenne-Twister',     [10403, 625, |(1 xx 624)],   'index > 624'],
+        ['Knuth-TAOCP',          [10404, |(1 xx 100), 101],   'index > 100'],
+        ['Knuth-TAOCP',          [10404, 1073741824, |(1 xx 99), 100], 'word >= 2^30'],
+        ['Knuth-TAOCP-2002',     [10406, |(0 xx 100), 100],   'all-zero state'],
+        ["L'Ecuyer-CMRG",        [10407, 0, 0, 0, 1, 1, 1],   'first half all-zero'],
+        ["L'Ecuyer-CMRG",        [10407, 1, 1, 1, 0, 0, 0],   'second half all-zero'],
+        ['Mersenne-Twister',     [10303, 624, |(1 xx 624)],   'user-normal header without callback'],
+    );
+    for @corrupt-states -> ($kind, @bad, $why) {
+        my $r = RNG.new(:$kind, :seed(11));
+        my @before = $r.state.List;
+        dies-ok { $r.state(@bad) }, "$kind rejects corrupted state ($why)";
+        is-deeply $r.state.Array, @before.Array, "$kind state unchanged after rejected restore ($why)";
+    }
+
+    # CMRG stream and substream jump commutativity: A^(2^127) * A^(2^76) == A^(2^76) * A^(2^127)
+    my $c1 = RNG.new(kind => "L'Ecuyer-CMRG", :seed(999));
+    my $c2 = $c1.copy;
+    $c1.next_stream.next_substream;
+    $c2.next_substream.next_stream;
+    is-deeply $c1.state, $c2.state, 'CMRG next_stream and next_substream commute';
+
+    # parallel-simulate matches sequential split(8) bit-for-bit
+    my $base = RNG.new(kind => "L'Ecuyer-CMRG", :seed(31415));
+    my @seq-results = $base.split(8).kv.map(-> $i, $s { rnorm(40, :mean($i), :rng($s)).sum.to_scalar }).List;
+    my @par-results = parallel-simulate(8, -> $s, $i { rnorm(40, :mean($i), :rng($s)).sum.to_scalar }, :rng($base));
+    is-deeply @par-results, @seq-results, 'parallel-simulate matches sequential split(8) bit-for-bit';
+
+    # Concurrent Wilcoxon cache contention (growing & shrinking dimensions across tasks)
+    my $ref-small = dwilcox([0, 2, 4], :m(3), :n(4)).to_arrayref;
+    my $ref-large = dwilcox([0, 5, 10], :m(12), :n(15)).to_arrayref;
+    my @checks = await (^8).map(-> $i {
+        start {
+            my $ok = True;
+            for ^20 {
+                if $i %% 2 {
+                    $ok &&= dwilcox([0, 2, 4], :m(3), :n(4)).to_arrayref eqv $ref-small;
+                } else {
+                    $ok &&= dwilcox([0, 5, 10], :m(12), :n(15)).to_arrayref eqv $ref-large;
+                }
+            }
+            $ok
+        }
+    });
+    ok ([&&] @checks), 'concurrent growing/shrinking dwilcox calls never observe stale cache';
+};
+
+# --- 8. Direct C ABI boundary validation ---
+subtest 'Direct C ABI negative and boundary rejection', {
+    my $args = CArray[num64].new(0e0, 1e0);
+    my $out = CArray[num64].new(0e0);
+    is rkm_eval(-1, 1, 1, $args, 1, 0, Pointer, $out), 0, 'rkm_eval rejects negative opcode';
+    is rkm_eval(130, 1, 1, $args, 1, 0, Pointer, $out), 0, 'rkm_eval rejects opcode == count';
+    is rkm_eval(3, 1, 2, $args, 1, 0, Pointer, $out), 0, 'rkm_eval rejects random opcode with NULL RNG';
+    is rkm_eval(0, 1, 0, $args, 1, 0, Pointer, $out), 0, 'rkm_eval rejects zero arity';
+    is rkm_eval(0, 1, 6, $args, 1, 0, Pointer, $out), 0, 'rkm_eval rejects arity > 5';
+
+    ok !rkm_rng_new(-1, 1), 'rkm_rng_new rejects negative kind';
+    ok !rkm_rng_new(8, 1), 'rkm_rng_new rejects kind > 7';
+
+    my $h = rkm_rng_new(3, 42);
+    LEAVE rkm_rng_free($h) if $h;
+    ok ?$h, 'rkm_rng_new allocates Mersenne-Twister handle';
+    is rkm_rng_normal($h, -1), 0, 'rkm_rng_normal rejects negative normal kind';
+    is rkm_rng_normal($h, 6), 0, 'rkm_rng_normal rejects normal kind > 5';
+    is rkm_rng_jump($h, 0), 0, 'rkm_rng_jump rejects non-CMRG handle';
+
+    my $neg-prob = CArray[num64].new(-0.1e0, 1.1e0);
+    my $zero-prob = CArray[num64].new(0e0, 0e0);
+    my $mout = CArray[num64].new(0e0, 0e0);
+    is rkm_multinom(1, -1, 2, $args, $h, $mout), 0, 'rkm_multinom rejects negative trials';
+    is rkm_multinom(1, 5, 0, $args, $h, $mout), 0, 'rkm_multinom rejects zero categories';
+    is rkm_multinom(1, 5, 2, $neg-prob, $h, $mout), 0, 'rkm_multinom rejects negative probability';
+    is rkm_multinom(1, 5, 2, $zero-prob, $h, $mout), 0, 'rkm_multinom rejects all-zero probabilities';
+
+    # rkm_order missing placement and NA-before-NaN stability
+    my $od = CArray[num64].new(0e0, NaN, -Inf, Inf, 2e0, 0e0);
+    my $ov = CArray[uint8].new(0, 1, 1, 1, 1, 0); # indices 0 and 5 are NA; index 1 is NaN
+    my $oi = CArray[int64].new(0, 0, 0, 0, 0, 0);
+    is rkm_order(6, $od, $ov, 1, 0, $oi), 1, 'rkm_order succeeds with mixed NA/NaN/Inf';
+    is-deeply (^6).map({ $oi[$_] }).List, (2, 4, 3, 0, 5, 1),
+        'rkm_order ascending na_last places -Inf < 2 < Inf < NA(0) < NA(5) < NaN(1)';
+    is rkm_order(6, $od, $ov, -1, 1, $oi), 1, 'rkm_order succeeds descending with na_first';
+    is-deeply (^6).map({ $oi[$_] }).List, (0, 5, 1, 3, 4, 2),
+        'rkm_order descending na_first places NA(0) < NA(5) < NaN(1) < Inf > 2 > -Inf';
+};
+
+done-testing;

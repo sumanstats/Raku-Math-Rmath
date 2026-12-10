@@ -53,7 +53,22 @@ class Storage {
     has CArray[num64] $.data;
     has CArray[uint8] $.validity;
 }
-class OwnedRNGHandle { has Pointer $.pointer }
+class OwnedRNGHandle {
+    has Pointer $!pointer;
+    submethod BUILD(:$!pointer!) { }
+    method take(--> Pointer) {
+        my $p = $!pointer;
+        $!pointer = Pointer;
+        $p
+    }
+    submethod DESTROY() {
+        if $!pointer.defined && $!pointer {
+            my $p = $!pointer;
+            $!pointer = Pointer;
+            rkm_rng_free($p);
+        }
+    }
+}
 our role VectorLike is export {
     method length(--> Int) { ... }
     method at($index) { ... }
@@ -653,12 +668,14 @@ our class RNG does RandomSource is export {
         &!init-user=&init if &init.defined;
         invalid('user-supplied uniform kind requires :uniform(&callback)') if $!kind==5 && !&!uniform-user.defined;
         invalid('user-supplied normal kind requires :normal(&callback)') if $!normal-kind==3 && !&!normal-user.defined;
-        $!handle=$handle.defined ?? $handle.pointer !! rkm_rng_new($!kind,0);
+        $!handle=$handle.defined ?? $handle.take !! rkm_rng_new($!kind,0);
         invalid(rkm_last_error()) unless $!handle;
-        # These closures are strongly held for exactly as long as this object.
-        &!uniform-bridge=sub (--> num64) { self!callback(False).Num };
-        &!normal-bridge=sub (--> num64) { self!callback(True).Num };
-        rkm_rng_callbacks($!handle,&!uniform-bridge,&!normal-bridge);
+        # Register NativeCall callback trampolines only when user callbacks are supplied.
+        &!uniform-bridge=sub (--> num64) { self!callback(False).Num } if &!uniform-user.defined;
+        &!normal-bridge=sub (--> num64) { self!callback(True).Num } if &!normal-user.defined;
+        rkm_rng_callbacks($!handle,
+            &!uniform-bridge.defined ?? &!uniform-bridge !! Callable,
+            &!normal-bridge.defined ?? &!normal-bridge !! Callable);
         unless $handle.defined {
             self.set_seed($state.defined ?? 0 !! ($seed // ((now.Int + $*PID) +& 0x7fff_ffff)));
             if $state.defined { self.state($state) }
@@ -705,7 +722,13 @@ our class RNG does RandomSource is export {
         my $code=kind-index($name,@normals);
         invalid('user-supplied normals require :normal(&callback)') if $code==3 && !&normal.defined;
         self.protected(-> $p {
-            &!normal-user=&normal if &normal.defined;
+            if &normal.defined {
+                &!normal-user=&normal;
+                &!normal-bridge //= sub (--> num64) { self!callback(True).Num };
+                rkm_rng_callbacks($p,
+                    &!uniform-bridge.defined ?? &!uniform-bridge !! Callable,
+                    &!normal-bridge);
+            }
             rkm_rng_normal($p,$code); $!normal-kind=$code;
         });
         @normals[$code]
@@ -1162,12 +1185,17 @@ sub average-ranks(@vals) {
 sub pearson-from-pairs(@px, @py) {
     return mv(NA) if @px.elems < 2;
     return mv(NaN) if @px.first(*.abs == Inf).defined || @py.first(*.abs == Inf).defined;
-    my $vx = mv(@px);
-    my $vy = mv(@py);
-    my $mx = $vx.mean.to_scalar;
-    my $my = $vy.mean.to_scalar;
-    my @dx = @px.map(* - $mx);
-    my @dy = @py.map(* - $my);
+    my $mag-x = @px.map(*.abs).max;
+    my $mag-y = @py.map(*.abs).max;
+    return mv(NaN) if $mag-x == 0 || $mag-y == 0;
+    my $ex = rkm_exponent($mag-x.Num);
+    my $ey = rkm_exponent($mag-y.Num);
+    my @sx = @px.map({ rkm_scalbn($_.Num, -$ex) });
+    my @sy = @py.map({ rkm_scalbn($_.Num, -$ey) });
+    my $mx = mv(@sx).mean.to_scalar;
+    my $my = mv(@sy).mean.to_scalar;
+    my @dx = @sx.map(* - $mx);
+    my @dy = @sy.map(* - $my);
     my $sx = @dx.map(*.abs).max;
     my $sy = @dy.map(*.abs).max;
     return mv(NaN) if $sx == 0 || $sy == 0;
@@ -1285,13 +1313,20 @@ sub covariance($a, $b, :$na_rm = False) {
     my ($status, $px, $py) = pairwise-extract($a, $b, $remove);
     return mv(NA) if $status eq 'NA';
     return mv(NaN) if $status eq 'NaN';
-    return mv(NA) if $px.elems < 2;
-    my $vx = mv($px);
-    my $vy = mv($py);
-    my $mx = $vx.mean.to_scalar;
-    my $my = $vy.mean.to_scalar;
-    return mv(NaN) if $mx.abs == Inf || $my.abs == Inf;
-    (($vx - $mx) * ($vy - $my)).sum / ($px.elems - 1)
+    my $n = $px.elems;
+    return mv(NA) if $n < 2;
+    return mv(NaN) if $px.first(*.abs == Inf).defined || $py.first(*.abs == Inf).defined;
+    my $mag-x = $px.map(*.abs).max;
+    my $mag-y = $py.map(*.abs).max;
+    return mv(0e0) if $mag-x == 0 || $mag-y == 0;
+    my $ex = rkm_exponent($mag-x.Num);
+    my $ey = rkm_exponent($mag-y.Num);
+    my @sx = $px.map({ rkm_scalbn($_.Num, -$ex) });
+    my @sy = $py.map({ rkm_scalbn($_.Num, -$ey) });
+    my $mx = mv(@sx).mean.to_scalar;
+    my $my = mv(@sy).mean.to_scalar;
+    my $sp = mv((^$n).map({ (@sx[$_] - $mx) * (@sy[$_] - $my) })).sum.to_scalar;
+    mv(rkm_scalbn($sp / ($n - 1), $ex + $ey))
 }
 sub correlation($a, $b, :$method = 'pearson', :$na_rm = False, :$c = 9) {
     guard();
@@ -1338,7 +1373,9 @@ sub fivenum-vector($input, :$na_rm = True) {
     my $n4 = (($n + 3) div 2) / 2;
     my @d = (1e0, $n4, ($n + 1) / 2, $n + 1 - $n4, $n.Num);
     mv(@d.map(-> $di {
-        0.5e0 * ($sorted.at($di.floor.Int - 1) + $sorted.at($di.ceiling.Int - 1))
+        my ($lo, $hi) = ($di.floor.Int - 1, $di.ceiling.Int - 1);
+        my ($a, $b) = ($sorted.at($lo), $sorted.at($hi));
+        $lo == $hi || $a == $b ?? $a !! mv($a, $b).mean.to_scalar
     }))
 }
 our sub cv($v, :$na_rm = False, :$percent = False) is export {
