@@ -5,8 +5,8 @@ use Math::Rmath :DEFAULT, :math;
 
 my $root = $?FILE.IO.parent.parent;
 
-# --- 1. Execute every fenced ```raku example block in USAGE.md and API.md ---
-for <USAGE.md API.md> -> $doc {
+# --- 1. Execute every fenced ```raku example block in README.md, USAGE.md and API.md ---
+for <README.md USAGE.md API.md> -> $doc {
     my $text = $root.add($doc).slurp;
     my @blocks = $text.comb(/ "```raku\n" <( .*? )> "\n```" /);
     ok @blocks.elems > 0, "$doc contains executable Raku example blocks";

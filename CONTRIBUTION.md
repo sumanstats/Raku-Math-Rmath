@@ -1,154 +1,183 @@
 # Contributing to Math::Rmath for Raku
 
-**Author:** Dr Suman Khanal
+**Author:** Dr Suman Khanal · **Repository:** <https://github.com/sumanstats/Raku-Math-Rmath> · **Ecosystem Auth:** `zef:sumankhanal`
 
-## Read first
+## 1. How the module is organized
 
-Read DESIGN for architecture/ownership, API for contracts, and USAGE for the
-end-user mental model. This is a Raku package alongside, not inside or linked
-to, the Perl XS package. Do not change the Perl distribution merely to make
-the Raku build work. New shared features should have compatible specifications
-and independent tests in both languages.
+`Math::Rmath` is a self-contained Raku `NativeCall` distribution with vendored
+R 4.6.2 Mathlib C sources and a thin language-neutral C ABI bridge.
 
-## Development loop
+```text
+.
+├── META6.json                    # Raku package metadata (version, auth, provides, resources)
+├── Build.rakumod                 # zef local build hook (invokes CMake + Ninja)
+├── CMakeLists.txt                # C11 build for librmath-raku (.so / .dylib / .dll)
+├── LICENSE                       # GPL-2.0-or-later
+├── Changes                       # Release history
+├── README.md                     # Overview, runnable synopsis, build & install instructions
+├── USAGE.md                      # End-user guide & complete argument/default tables
+├── API.md                        # Formal contracts & generated Mathlib operation catalog
+├── DESIGN.md                     # Architecture, memory ownership, ABI & numerical policy
+├── CONTRIBUTION.md               # This file: layout, contribution workflow & release checklist
+├── VERIFICATION.md               # Verification notes and R 4.6.2 conformance details
+├── .github/workflows/raku.yml    # GitHub Actions CI for Ubuntu, macOS, and Windows (UCRT64)
+├── lib/Math/
+│   ├── Rmath.rakumod             # Public Raku API: MathVector, RNG, Dist, roles, operators,
+│   │                             #   distributions, special functions, summaries, correlations,
+│   │                             #   cv, fivenum, linspace, seq, lazy & concurrency helpers
+│   └── Rmath/
+│       ├── Native.rakumod        # NativeCall C ABI declarations & resource library loader
+│       └── Registry.rakumod      # Generated metadata for all 130 native Mathlib operations
+├── native/
+│   ├── bridge.c                  # Standalone C ABI (OS mutex, NULL/error guards, RNG contexts,
+│   │                             #   dispatch entry, multinom, exact reductions, native order)
+│   ├── dispatch.inc              # Generated native operation switch table & arity/random tables
+│   ├── rng-kernels.inc           # Extracted R uniform RNG kernels
+│   ├── knuth.inc                 # Extracted Knuth-TAOCP helpers
+│   ├── jump-matrices.inc         # L'Ecuyer-CMRG stream/substream jump matrices
+│   ├── reductions.h              # Exact binary64 accumulator & power-of-two scaled variance
+│   └── uniform.h                 # Overflow-safe uniform CDF/quantile helpers
+├── resources/
+│   ├── include/rmath-raku.h      # Public C ABI header (installed via %?RESOURCES)
+│   └── libraries/                # Build destination for librmath-raku.{so,dylib,dll}
+│                                 #   (keep prebuilt binaries out of Git and source uploads)
+├── vendor/R/                     # Unmodified vendored R 4.6.2 standalone Mathlib C sources
+├── examples/
+│   └── EXAMPLES.raku             # Runnable end-to-end walkthrough
+├── tools/
+│   ├── build.raku                # Local CMake/Ninja build helper
+│   ├── test.raku                 # Runs all t/*.rakutest files in order
+│   ├── update-usage.raku         # Regenerates or checks (--check) USAGE.md argument tables
+│   ├── r-reference.R             # Regenerates t/r-reference.tsv using R 4.6.2
+│   ├── sync-perl-reference.pl    # Optional monorepo maintainer sync from Perl reference
+│   └── reference-cases.pl        # Optional monorepo maintainer fixture generator
+└── t/
+    ├── 01-api.rakutest           # Exports, calling conventions, Perl/R reference fixtures
+    ├── 02-vectors.rakutest       # MathVector arithmetic, views, NA/NaN, summaries, sorting
+    ├── 03-rng.rakutest           # RNG kinds, normal kinds, states, callbacks, checkpoints, CMRG
+    ├── 04-r-reference.rakutest   # All 35 (uniform, normal) RNG pairs vs R 4.6.2 states/draws
+    ├── 05-edges.rakutest         # Boundary values, overflow/underflow, domain & error checks
+    ├── 06-usage-docs.rakutest    # USAGE.md drift & public-function documentation coverage
+    ├── 07-raku-features.rakutest # Roles, Dist, operators, correlations, cv, fivenum, linspace,
+    │                             #   R-style seq, C-boundary NULL safety, 10k stack safety
+    ├── 08-public-api-examples.rakutest # Executes every ```raku block in README/USAGE/API &
+    │                             #   verifies 100% public-function example coverage
+    └── 09-r-4.6.2-conformance.rakutest # 86+ exact R 4.6.2 reference checks + live RMATH_RSCRIPT
+```
+
+## 2. How to contribute
+
+### Prerequisites
+
+Install **Rakudo (MoarVM)**, **GCC** (Homebrew GCC on macOS, MinGW-w64 UCRT64 on
+Windows), **CMake 3.20+**, **Ninja**, and **zef**, with all tools on `PATH`.
+
+### Local development loop
 
 ```sh
-cd raku/Math-Rmath
+git clone https://github.com/sumanstats/Raku-Math-Rmath.git
+cd Raku-Math-Rmath
 raku tools/build.raku
 raku tools/test.raku
+raku tools/update-usage.raku --check
 raku -Ilib examples/EXAMPLES.raku
-zef install .
 ```
 
-Use GCC, CMake 3.20+, Ninja and Rakudo/MoarVM. Delete `build` and rebuild after
-changing compiler/architecture/ABI or compiler-policy flags; CMake caches toolchain
-information. Do not suppress warnings globally or enable fast-math.
+Delete `build/` and rerun `raku tools/build.raku` whenever you change CMake
+options, compiler flags, or C headers. Never enable `-ffast-math` or globally
+suppress compiler warnings.
 
-Tests use Rakudo's built-in Test, not Perl's Test::More. NativeCall signatures
-must match exact widths/signedness. Always keep the C ABI version check.
-Local `Build.rakumod` is discovered by zef without a META6 `builder` key.
-That key names an external installed builder module, not this local file.
+### Contribution guidelines by area
 
-## Add a distribution or special function
+1. **Adding a Raku vector, summary, or data-science helper (e.g., `cv`, `fivenum`, `linspace`):**
+   - Implement both the exported free function and, where natural, a `MathVector` method in `lib/Math/Rmath.rakumod`.
+   - Follow the module's NA/NaN precedence (`NA` dominates `NaN` when `:na_rm` is False; explicit `:na_rm` removes both) and typed exception hierarchy (`X::Rmath::InvalidArgument`, `X::Rmath::Domain`, `X::Rmath::Unsupported`).
+   - **Never slip large lists into `mv(|...)`** — always pass a single `List`/`Array`/`Seq` as `mv($list)` so Windows' 1 MB thread stack never overflows on large vectors.
+   - Document the new function in `USAGE.md` (both the argument table and an executable ` ```raku ` block), `API.md`, `README.md` (if headline-worthy), `examples/EXAMPLES.raku`, and `Changes`.
+   - Add unit tests in `t/07-raku-features.rakutest` and R 4.6.2 reference assertions in `t/09-r-4.6.2-conformance.rakutest`.
 
-1. Confirm the pinned upstream C prototype and R parameterization; rate/scale,
-   integer flags, noncentral forms and argument order are common traps.
-2. In this monorepo, the Perl `Registry.pm` is the reference inventory. Extend
-   that inventory as a separately justified shared API change, then run
-   `perl raku/Math-Rmath/tools/sync-perl-reference.pl` from repository root.
-   It regenerates Raku metadata, named wrappers, dispatch/arity/random tables,
-   extraction files and the generated API catalog. Review the diff.
-3. Runtime/building the resulting Raku distribution does **not** need Perl.
-   A standalone contributor without the reference checkout should submit the
-   proposed registry change for synchronization rather than hand-renumber IDs.
-4. Add high-level validation in the Raku invoker only where the domain contract
-   requires it. Reject malformed options and validate all parameters/output
-   lengths before a generator can consume randomness.
-5. Add normal, boundary, NA/NaN, empty/zero count, recycling, invalid input, view
-   and output-alias cases. For random functions test final state, not just values.
-6. Regenerate the Perl fixture from a built Perl module with
-   `perl raku/Math-Rmath/tools/reference-cases.pl`. It deliberately uses stable
-   registry order, not Perl's built-in sort.
-7. Extend USAGE and runnable EXAMPLES, regenerate the API catalog and run tests.
+2. **Adding or changing a native Mathlib function:**
+   - Verify the exact R 4.6.2 C prototype, parameterization (e.g., `rate` vs `scale`, `prob` vs `mu`), and domain checks before touching code.
+   - Keep `lib/Math/Rmath/Registry.rakumod`, `native/dispatch.inc`, `lib/Math/Rmath.rakumod`, `USAGE.md`, and `API.md` synchronized (using `tools/sync-perl-reference.pl` when working in the monorepo, or opening an issue/PR proposing the registry addition).
+   - Run `raku tools/update-usage.raku` to refresh the generated tables and verify `raku tools/update-usage.raku --check`.
 
-The reference inventory owns native operation IDs. Generated files are committed
-so users need neither the Perl checkout nor a generator at installation time.
-Do not manually edit generated wrapper/dispatch regions and then overwrite
-those changes during the next synchronization.
+3. **Editing the C bridge (`native/bridge.c` or `resources/include/rmath-raku.h`):**
+   - Keep all `NativeCall` signatures in `lib/Math/Rmath/Native.rakumod` matching exact C widths and signedness.
+   - Guard every exported `RK_API` function against `NULL` handles/buffers and populate `rkm_error` on every failure path so `rkm_last_error()` never returns a stale error.
+   - Keep the OS mutex (`pthread_mutex_t` / `SRWLOCK`) around shared R Mathlib state, never let a Raku exception unwind through a C frame, and hold Raku callback closures for the full lifetime of any `RNG` handle.
+   - Only C frees `malloc`-allocated RNG handles; C must never free Raku `CArray` storage. Clear `$!handle` in `RNG.DESTROY` before calling `rkm_rng_free`.
+   - Optional AddressSanitizer/UBSan check on Linux:
+     ```sh
+     cmake -S . -B build-asan -G Ninja -DCMAKE_C_COMPILER=gcc \
+       -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" \
+       -DCMAKE_SHARED_LINKER_FLAGS="-fsanitize=address,undefined"
+     cmake --build build-asan
+     ```
+     Rebuild the normal release build (`raku tools/build.raku`) afterwards.
 
-## Add a vector algorithm
+4. **Submitting a pull request:**
+   - Fork the repo, create a focused branch, include tests and doc updates, ensure `raku tools/test.raku`, `raku tools/update-usage.raku --check`, and `git diff --check` all pass, and verify the GitHub Actions matrix (Linux, macOS, Windows) is green on your PR.
 
-Keep Raku object/layout checks above the C boundary. Stage inputs and validate
-destinations before mutation. Existing contiguous slices are views, not copies.
-Do not lose the missing-value bit offset or use a numeric NaN as the NA marker.
+## 3. Stepwise pre-release checklist
 
-Use the existing exact-accumulator/scaled-moment helpers where appropriate.
-Specify empty identities and NA/NaN precedence explicitly. Sorting must stay
-stable, native and zero-based; never replace it with sorting string previews.
+Follow these steps in order before publishing a new release to the Raku
+ecosystem (`zef:sumankhanal` via `fez`):
 
-## RNG and callback work
+1. **Bump the version consistently across all files** (use decimal versions such as `0.8`, `0.81`, `0.9`):
+   - `META6.json` (`"version"`, confirm `"auth": "zef:sumankhanal"`, `"authors": ["Dr Suman Khanal"]`, and `"source-url": "https://github.com/sumanstats/Raku-Math-Rmath"`)
+   - `lib/Math/Rmath.rakumod` (`our constant VERSION = '...';`)
+   - `CMakeLists.txt` (`project(MathRmathRaku VERSION ... LANGUAGES C)`)
+   - `README.md`, `API.md`, `DESIGN.md` header version lines
+   - `Changes` — move release notes out of `Unreleased` under the new version and ISO date (`YYYY-MM-DD`).
 
-Never replace R's seed scrambling with a custom “close enough” sequence.
-Keep uniform state, normal kind and Box-Muller spare context-owned.
-Maintain R's signed int32 state header conventions and Rejection-only policy.
+2. **Refresh and verify generated documentation tables:**
+   ```sh
+   raku tools/update-usage.raku --check
+   ```
+   If it reports drift, run `raku tools/update-usage.raku` and review `git diff USAGE.md`.
 
-No Raku exception may cross a C frame. Hold callback closures for as long as
-C can call them, defer failures until native cleanup completes, reject reentry,
-and release every acquired lock/scratch allocation on each exit path.
-Do not call arbitrary Raku callbacks while holding an unguarded nonrecursive
-object lock. State/cache snapshots must be atomic with respect to draws.
+3. **Clean-rebuild the native library and run all 9 test suites:**
+   ```sh
+   rm -rf build
+   raku tools/build.raku
+   raku tools/test.raku
+   raku -Ilib examples/EXAMPLES.raku
+   ```
+   If R 4.6.2 is installed locally, also run with live R verification:
+   ```sh
+   RMATH_RSCRIPT=/path/to/R-4.6.2/bin/Rscript raku tools/test.raku
+   ```
+   Confirm every test file (`01` through `09`, including all `README.md`, `USAGE.md`, and `API.md` example blocks and 100% public-function coverage) passes with zero failures.
 
-To refresh independent R fixtures:
+4. **Check formatting, hygiene, and Git status:**
+   ```sh
+   git diff --check
+   git status
+   ```
+   Ensure no temporary files, `build/`, `.precomp/`, or compiled binaries (`resources/libraries/*.so`, `*.dylib`, `*.dll`) are tracked in Git.
 
-```sh
-Rscript tools/r-reference.R > t/r-reference.tsv
-```
+5. **Push to GitHub and verify all 3 OSes in GitHub Actions:**
+   - Push your branch/commit to `https://github.com/sumanstats/Raku-Math-Rmath`.
+   - Wait for `.github/workflows/raku.yml` to pass on **ubuntu-latest**, **macos-latest**, and **windows-latest** (each job builds from source, runs all 9 test suites, checks `USAGE.md`, runs `EXAMPLES.raku`, and runs an isolated `zef install .`).
 
-The script refuses any runtime other than R 4.6.2. Fixture comparisons tolerate
-small libm differences in values but require exact final integer state.
-Reproducibility tests for copies on the same host remain exact.
+6. **Test an isolated `zef` install from a clean source copy (without prebuilt binaries):**
+   ```sh
+   rm -rf build .precomp resources/libraries/librmath-raku.* resources/libraries/rmath-raku.*
+   zef --install-to="inst#$PWD/build/release-check" install .
+   raku -I"inst#$PWD/build/release-check" -e 'use Math::Rmath:ver<0.8>:auth<zef:sumankhanal>; say Math::Rmath::VERSION'
+   rm -rf build .precomp resources/libraries/librmath-raku.* resources/libraries/rmath-raku.*
+   ```
 
-## Upstream updates
+7. **Validate and upload with `fez`:**
+   ```sh
+   fez checkbuild
+   fez upload
+   ```
+   (Run `fez login` once if you are not already authenticated as `sumankhanal`.)
 
-The vendor tree is copied byte-for-byte from the checksum-pinned Perl reference,
-with notices and standalone `test.c`/`sunif.c` retained. Do not patch it in place.
-Review/verify a new official R archive using the existing Perl vendoring workflow,
-then synchronize the reviewed snapshot to Raku.
-
-Review C prototypes, standalone source inventory, extracted RNG markers,
-normal cache variables, stream matrices, exported headers and portability macros.
-Update the intentional CMake version guard and the independent R runtime
-fixture guard together only after review. Regenerate all files and test all
-three OS targets before claiming cross-platform support for the update.
-
-## Memory and native checks
-
-Only the C library frees its malloc-allocated contexts/scratch. CArray storage
-is managed by Raku and must not be freed by C. Borrowed descriptors retain owners.
-Do not call raw ABI functions with forged/stale pointers or race mutable handles.
-
-For additional C instrumentation use a fresh build:
-
-```sh
-cmake -S . -B build-asan -G Ninja -DCMAKE_C_COMPILER=gcc \
-  -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" \
-  -DCMAKE_SHARED_LINKER_FLAGS="-fsanitize=address,undefined"
-cmake --build build-asan
-```
-
-That writes an instrumented library into the resource directory; rebuild the
-ordinary configuration before packaging. A Raku host loading an ASan library
-may need the matching ASan runtime preloaded. Instrumented VM/toolchain issues
-must not be reported as a completed clean sanitizer pass. Functional tests alone
-do not establish absence of leaks/use-after-free in all upstream paths.
-
-## Versions, changes and release packaging
-
-USAGE's **Update the module after changing source** section gives the concrete
-rebuild, test, reinstall and version-check commands. Its numerical argument
-table is generated with `raku tools/update-usage.raku`; use `--check` to catch
-drift without writing. The Perl-reference synchronizer also invokes it.
-Keep manual helper/method tables current when changing their signatures.
-
-Keep decimal versions such as **0.80**. For a new release update META6.json,
-VERSION in the public Raku module, project VERSION in CMakeLists, document release
-headers and Changes. Do not change the vendored R version when only the binding
-changes. Raku and CPAN/Perl publication versions are independent.
-
-Changes may be edited manually: write concise user-visible notes under
-Unreleased, then move them under the actual version/date when releasing.
-Do not claim a remote CI/sanitizer result that has not actually run.
-
-Run the full test suite, example, and an isolated zef install. Package source
-including dotfiles/metadata, generated native sources, license, vendor files,
-headers and docs; exclude build/precompile caches. A source package must rebuild
-its library. Keep generated binaries out of Git. If distributing prebuilt
-libraries, label OS/CPU/C-runtime compatibility, and publish source/license too.
-
-CI in `.github/workflows/raku.yml` runs on every push/PR/manual invocation,
-builds with GCC-compatible tools on three OSes and attaches platform libraries.
-The synchronizer mirrors the repository workflow into the Raku distribution;
-its module-directory detection supports both this monorepo and a standalone
-download placed at the root of a new repository.
-Before publishing via the Raku ecosystem set your verified publisher auth and
-repository metadata; the author name in this draft is not a claimed Fez account.
+8. **Tag the release in Git:**
+   ```sh
+   git tag -a v0.8 -m "Release Math::Rmath 0.8"
+   git push origin v0.8
+   ```
+   After a few minutes, verify the live ecosystem install in a fresh directory with `zef install Math::Rmath`.

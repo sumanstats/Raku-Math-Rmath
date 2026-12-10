@@ -11,7 +11,10 @@ Revision history for Raku Math::Rmath (Author: Dr Suman Khanal)
     interop, lazy sequences, and CMRG-backed Promise/Supply concurrency helpers.
     Correlation coefficients: pearson_correlation_coef, spearman_correlation_coef,
     kendall_correlation_coef, bi_correlation_coef, and cor(:method(...)).
+    Added cv (coefficient of variation), fivenum (Tukey five-number summary),
+    NumPy-compatible linspace, and enhanced R-style seq.
     Hardened Raku/C boundary (OS mutex, NULL pointer/callback guards, DESTROY
-    idempotency, empty Range slicing) and three-OS GitHub Actions workflow.
+    idempotency, empty Range slicing, stack-safe mv construction for Windows)
+    and three-OS GitHub Actions workflow.
     Complete USAGE argument/default tables, automated drift checking, Perl/R
     reference fixtures, edge tests, contributor and end-user documentation.

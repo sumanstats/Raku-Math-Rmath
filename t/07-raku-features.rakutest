@@ -291,6 +291,66 @@ sub values($v) { $v.to_arrayref }
     is $v.slice(0..^0).length, 0, '0..^0 exclusive empty Range returns empty vector';
     is $v.slice(3..1).length, 0, 'reversed empty Range 3..1 returns empty vector';
     is mv().slice(0..*).length, 0, '0..* on empty vector returns empty vector';
+
+    # Large-vector stack safety (Windows 1 MB thread stack regression)
+    my $seq10k = seq(1, 10_000, :length(10_000));
+    is $seq10k.length, 10_000, 'seq(1, 10_000, :length(10_000)) does not overflow stack';
+    is MathVector.zeros(10_000).length, 10_000, 'MathVector.zeros(10_000) does not overflow stack';
+    is $seq10k.copy.length, 10_000, '10,000-element copy does not overflow stack';
+    my @sim10k = parallel-simulate(2, -> $w { rnorm(10_000, :rng($w)).mean.to_scalar }, :seed(2026));
+    is @sim10k.elems, 2, 'parallel-simulate with 10,000-element draws completes cleanly';
+    my $roots10k = parallel-apply($seq10k, *.sqrt, :chunks(4));
+    is $roots10k.length, 10_000, 'parallel-apply on 10,000-element vector completes cleanly';
+}
+
+# --- 8. cv, fivenum, linspace (NumPy), and R-style seq ---
+{
+    # Coefficient of variation
+    my $x = mv(2, 4, 5, 4, 5, 7);
+    is-approx cv($x).to_scalar, 0.36514837167011077e0, 1e-12, 'cv matches R sd/mean';
+    is-approx $x.cv(:percent).to_scalar, 36.514837167011077e0, 1e-10, 'cv(:percent) scales by 100';
+    is cv(mv(2, NA, 4, 5, 4, 5, 7)).to_scalar, NA, 'cv propagates NA by default';
+    ok cv(mv(2, NaN, 4, 5)).to_scalar.isNaN, 'cv propagates NaN by default';
+    is-approx cv(mv(2, NA, 4, 5, 4, 5, 7, NaN), :na_rm).to_scalar, 0.36514837167011077e0, 1e-12, 'cv(:na_rm) drops NA/NaN';
+    is cv(mv(5)).to_scalar, NA, 'cv returns NA for fewer than 2 observations';
+    is cv(mv(-1, 1)).to_scalar, Inf, 'cv with zero mean and positive sd returns Inf';
+    ok cv(mv(0, 0, 0)).to_scalar.isNaN, 'cv with zero mean and zero sd returns NaN';
+
+    # Tukey fivenum summary (exact R 4.6.2 stats::fivenum)
+    is-deeply fivenum(mv(1, 2, 3, 4, 5)).to_arrayref, [1e0, 2e0, 3e0, 4e0, 5e0], 'fivenum 1..5 matches R';
+    is-deeply fivenum(mv(1, 2, 3, 4, 5, 6)).to_arrayref, [1e0, 2e0, 3.5e0, 5e0, 6e0], 'fivenum 1..6 matches R';
+    is-deeply fivenum(mv(1, 2, 3, 4, 5, 6, 7)).to_arrayref, [1e0, 2.5e0, 4e0, 5.5e0, 7e0], 'fivenum 1..7 matches R';
+    is-deeply fivenum(mv(1, 2, 3, 4, 5, 6, 7, 8)).to_arrayref, [1e0, 2.5e0, 4.5e0, 6.5e0, 8e0], 'fivenum 1..8 matches R';
+    is-deeply mv(10, 2, 7, 4, 1, 9, 3, 8, 6).fivenum.to_arrayref, [1e0, 3e0, 6e0, 8e0, 10e0], 'fivenum method sorts unsorted input';
+    is-deeply fivenum(mv(1, NA, 2, 3, 4, 5, NaN)).to_arrayref, [1e0, 2e0, 3e0, 4e0, 5e0], 'fivenum defaults to :na_rm(True)';
+    is-deeply fivenum(mv(1, NA, 2, 3, 4, 5), :!na_rm).to_list, (NA, NA, NA, NA, NA), 'fivenum(:!na_rm) returns 5 NAs when NA present';
+    is-deeply fivenum(mv()).to_list, (NA, NA, NA, NA, NA), 'fivenum on empty vector returns 5 NAs';
+
+    # NumPy-style linspace
+    is linspace(0, 1).length, 50, 'linspace defaults to 50 points';
+    is-deeply linspace(0, 1, 5).to_arrayref, [0e0, 0.25e0, 0.5e0, 0.75e0, 1e0], 'linspace(0, 1, 5) matches NumPy';
+    is-deeply linspace(0, 1, :num(4), :!endpoint).to_arrayref, [0e0, 0.25e0, 0.5e0, 0.75e0], 'linspace(:!endpoint) excludes stop';
+    my ($lv, $step) = linspace(2, 3, 5, :retstep);
+    is-deeply $lv.to_arrayref, [2e0, 2.25e0, 2.5e0, 2.75e0, 3e0], 'linspace(:retstep) vector matches NumPy';
+    is-approx $step, 0.25e0, 1e-15, 'linspace(:retstep) returns exact step';
+    my ($lv2, $step2) = linspace(0, 1, 1, :retstep);
+    is-deeply $lv2.to_arrayref, [0e0], 'linspace with num=1 returns start';
+    ok $step2.isNaN, 'linspace with num=1 and endpoint=True has NaN step';
+    is linspace(0, 1, 0).length, 0, 'linspace with num=0 returns empty vector';
+    is-deeply linspace(10, 0, 3).to_arrayref, [10e0, 5e0, 0e0], 'descending linspace works';
+    is-approx linspace(-1e308, 1e308, 3).at(1), 0e0, 1e-12, 'linspace avoids overflow on huge spans';
+    throws-like { linspace(0, 1, 5, :num(5)) }, X::Rmath::InvalidArgument, 'linspace rejects duplicate num';
+
+    # Enhanced R-style seq
+    is-deeply seq().to_arrayref, [1e0], 'seq() returns 1';
+    is-deeply seq(5).to_arrayref, [1e0, 2e0, 3e0, 4e0, 5e0], 'seq(5) matches R 1:5';
+    is-deeply seq(0).to_arrayref, [1e0, 0e0], 'seq(0) matches R 1:0';
+    is-deeply seq(:from(1), :to(5), :by(2)).to_arrayref, [1e0, 3e0, 5e0], 'seq(:from, :to, :by) matches R';
+    is-deeply seq(:from(1), :by(2), :length_out(5)).to_arrayref, [1e0, 3e0, 5e0, 7e0, 9e0], 'seq(:from, :by, :length_out) matches R';
+    is-deeply seq(:to(10), :by(2), :length_out(5)).to_arrayref, [2e0, 4e0, 6e0, 8e0, 10e0], 'seq(:to, :by, :length_out) matches R';
+    is-deeply seq(:along_with(mv(10, 20, 30))).to_arrayref, [1e0, 2e0, 3e0], 'seq(:along_with) matches R';
+    is seq(:along_with(mv())).length, 0, 'seq(:along_with(empty)) returns empty vector';
+    throws-like { seq(1, 5, :by(1), :length_out(5)) }, X::Rmath::InvalidArgument, 'seq rejects from+to+by+length_out';
 }
 
 done-testing;

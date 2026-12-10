@@ -250,7 +250,11 @@ coercion requires exactly one value. Interpolation shows at most 12 elements.
   and prefix `¬` (three-valued logical NOT, also `$v.not`).
 * **Vector summaries & cleaning:** `.norm($p=2)`, `.cumsum(:$na_rm)`,
   `.cumprod(:$na_rm)`, `.diff(:$lag=1)`, `.scale(:$center, :$scale, :$na_rm)`,
-  `.zscore(:$na_rm)`, `.cov`/`cov`, `.cor`/`cor` (`:method<pearson|spearman|kendall|bicor>`, `:c(9)`),
+  `.zscore(:$na_rm)`, `.cv`/`cv` (`:$na_rm`, `:$percent`),
+  `.fivenum`/`fivenum` (`:$na_rm = True`, Tukey hinges matching R's `stats::fivenum`),
+  `linspace($start, $stop, $num = 50, :$endpoint = True, :$retstep = False)` (NumPy-compatible),
+  R-style `seq` (`seq()`, `seq($to)`, `seq($from, $to)`, `:from`, `:to`, `:by`, `:length_out`, `:along_with`),
+  `.cov`/`cov`, `.cor`/`cor` (`:method<pearson|spearman|kendall|bicor>`, `:c(9)`),
   `pearson_correlation_coef`, `spearman_correlation_coef`, `kendall_correlation_coef`,
   `bi_correlation_coef` (both free functions and `MathVector` methods),
   `.summary(:$na_rm)`, `.drop_na`, `.fill_na($value)`, `.chunk($size)`.

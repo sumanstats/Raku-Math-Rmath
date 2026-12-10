@@ -229,7 +229,8 @@ that argument because their receiver supplies it.
 | Function | Mandatory arguments | Optional arguments and defaults |
 | --- | --- | --- |
 | `mv(*@items)` | None | Zero or more numeric, Array, List, Seq, Set, Bag, Mix or MathVector inputs; no inputs gives an empty vector |
-| `seq(from,to)` | Positional `from`, `to` | `length` or alias `length_out`, or `by`; mutually exclusive; absent all three, length is `floor(abs(to-from))+1` |
+| `seq(*@pos,*%o)` | None | R-style sequence: `seq()`, `seq(to)`, `seq(from,to)`, plus named `from`, `to`, `by`, `length`/`length_out`, `along_with` |
+| `linspace(start,stop,num?)` | Positional `start`, `stop` | NumPy-style linear grid: `num=50` (positional or `:num`/`:n`), `endpoint=True`, `retstep=False` |
 | `lazy-seq(from)` | Positional `from` | `by=1`, `to=not supplied` (infinite lazy Seq if omitted) |
 | `sum(v)` | `v` | `na_rm=False` |
 | `mean(v)` | `v` | `na_rm=False` |
@@ -238,6 +239,8 @@ that argument because their receiver supplies it.
 | `median(v)` | `v` | `na_rm=False` |
 | `var(v)` | `v` | `na_rm=False`; sample variance, denominator N-1 |
 | `sd(v)` | `v` | `na_rm=False`; sample standard deviation |
+| `cv(v)` | `v` | `na_rm=False`, `percent=False`; coefficient of variation (`sd / mean`, or `100 * sd / mean` with `:percent`) |
+| `fivenum(v)` | `v` | `na_rm=True`; Tukey's five-number summary (min, lower hinge, median, upper hinge, max), matching R's `stats::fivenum` |
 | `logspace_sum(v)` | `v` | `na_rm=False` |
 | `dot(a,b)` | Positional `a`, `b` | None; exact-recycling inner product (also `$a ⋅ $b`) |
 | `cov(x,y)` | Positional `x`, `y` | `na_rm=False`; sample covariance with pairwise removal when `:na_rm` |
@@ -308,6 +311,8 @@ interface.
 | `$v.cov(other)`, `$v.cor(other)` | Positional `other` | `na_rm=False`; `.cor` also accepts `method='pearson'` and `c=9` |
 | `$v.pearson_correlation_coef(other)`, `$v.spearman_correlation_coef(other)`, `$v.kendall_correlation_coef(other)`, `$v.bi_correlation_coef(other)` | Positional `other` | `na_rm=False`; `.bi_correlation_coef` also accepts `c=9` |
 | `$v.summary` | None | `na_rm=False`; returns Hash with `n`, `na_count`, `min`, `q1`, `median`, `mean`, `q3`, `max`, `sd` |
+| `$v.cv` | None | `na_rm=False`, `percent=False`; coefficient of variation (`sd / mean`) |
+| `$v.fivenum` | None | `na_rm=True`; Tukey's five-number summary |
 | `$v.approx(other)` | Positional `other` | `tol=1e-9`; elementwise approximate equality Bool (also `$v ≈ $other`) |
 | `$v.chunk(size)` | Positional positive `size` | None; returns List of contiguous sharing-view chunks |
 | `$v.Set` / `.to-set`, `$v.Bag` / `.to-bag`, `$v.Mix` / `.to-mix`, `$v.value-counts` | None | `na_rm=False`; Raku Set, Bag (frequency counts), or Mix |
@@ -803,7 +808,10 @@ say abs(mv(-2, 3)), ' ', sqrt(mv(4, 9)), ' ', exp(mv(0, 1)), ' ', log(mv(1, e));
 
 ```raku
 # Sequences, summaries, ordering and correlations
+say seq(5), ' ', seq(:from(1), :by(2), :length_out(5)), ' ', seq(:along_with(mv(10, 20, 30)));
+say linspace(0, 1, 5), ' ', linspace(0, 1, 4, :!endpoint, :retstep)[1];
 say lazy-seq(0, :by(0.5), :to(2)).List;
+say cv(mv(2, 4, 5, 4, 5, 7)), ' ', fivenum(mv(1, 2, 3, 4, 5, 6));
 say logspace_sum(mv(1000, 1001)), ' ', quantiles(mv(1, 2, 3, 4), [0.25, 0.75]);
 say order(mv(3, 1, 1, 2)), ' ', dot(mv(1, 2, 3), mv(4, 5, 6));
 my ($cx, $cy) = (mv(1, 2, 3, 4, 5, 6), mv(2, 4, 5, 4, 5, 7));

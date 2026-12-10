@@ -116,9 +116,9 @@ our class MathVector does VectorLike does Positional does Iterable is export {
     method list() { self.to_list }
     method Seq() { Seq.new(self.iterator) }
     method Slip() { self.to_list.Slip }
-    method from(*@items) { mv(|@items) }
-    method zeros($n) { mv(|(0 xx count($n))) }
-    method copy() { mv(|self.to_list) }
+    method from(*@items) { mv(@items) }
+    method zeros($n) { mv((0 xx count($n))) }
+    method copy() { mv(self.to_list) }
     method at($index) {
         my $i=self!index($index)+$!offset;
         ($!storage.validity[$i div 8] +& (1 +< ($i % 8))) ?? $!storage.data[$i] !! NA
@@ -203,7 +203,7 @@ our class MathVector does VectorLike does Positional does Iterable is export {
             (@i.elems==1 || [&&] (^(@i.elems-1)).map({@i[$_+1]==@i[$_]+1})) {
             return MathVector.new(storage=>$!storage,length=>@i.elems,offset=>$!offset+@i[0]);
         }
-        mv(|@i.map({self.at($_)}))
+        mv(@i.map({self.at($_)}))
     }
     method set(:$indices!, :$values!) {
         my @index=self!indices([$indices]);
@@ -212,10 +212,10 @@ our class MathVector does VectorLike does Positional does Iterable is export {
         for @index.kv -> $j,$i { self!write($i,@value[$j % @value.elems]) }
         self
     }
-    method is_na() { mv(|self.to_list.map({$_ ~~ Missing || $_.isNaN ?? 1 !! 0})) }
-    method is_nan() { mv(|self.to_list.map({$_ !~~ Missing && $_.isNaN ?? 1 !! 0})) }
+    method is_na() { mv(self.to_list.map({$_ ~~ Missing || $_.isNaN ?? 1 !! 0})) }
+    method is_nan() { mv(self.to_list.map({$_ !~~ Missing && $_.isNaN ?? 1 !! 0})) }
     method not() {
-        mv(|self.to_list.map(-> $x { $x ~~ Missing || $x.isNaN ?? NA !! ($x ?? 0 !! 1) }))
+        mv(self.to_list.map(-> $x { $x ~~ Missing || $x.isNaN ?? NA !! ($x ?? 0 !! 1) }))
     }
     method where($condition) {
         my $mask=vector($condition);
@@ -226,22 +226,22 @@ our class MathVector does VectorLike does Positional does Iterable is export {
             if $c ~~ Missing || $c.isNaN { @out.push(NA) }
             elsif $c { @out.push(self.at($i)) }
         }
-        mv(|@out)
+        mv(@out)
     }
     method select(&predicate) {
         my $two = &predicate.count >= 2;
-        mv(|self.to_list.kv.map(-> $i,$x { ($two ?? predicate($x,$i) !! predicate($x)) ?? $x !! Slip.new }))
+        mv(self.to_list.kv.map(-> $i,$x { ($two ?? predicate($x,$i) !! predicate($x)) ?? $x !! Slip.new }))
     }
     method select_map(&transform) {
         my $two = &transform.count >= 2;
-        mv(|self.to_list.kv.map(-> $i,$x { $two ?? transform($x,$i) !! transform($x) }))
+        mv(self.to_list.kv.map(-> $i,$x { $two ?? transform($x,$i) !! transform($x) }))
     }
     method drop_na() {
-        mv(|self.to_list.grep({$_ !~~ Missing && !$_.isNaN}))
+        mv(self.to_list.grep({$_ !~~ Missing && !$_.isNaN}))
     }
     method fill_na($value) {
         my $fill = vector($value).to_scalar;
-        mv(|self.to_list.map({$_ ~~ Missing || $_.isNaN ?? $fill !! $_}))
+        mv(self.to_list.map({$_ ~~ Missing || $_.isNaN ?? $fill !! $_}))
     }
     method dot($other) {
         (self * $other).sum
@@ -256,8 +256,8 @@ our class MathVector does VectorLike does Positional does Iterable is export {
         my @abs = @x.map(*.abs);
         my $max = @abs.max;
         return mv($max) if $pv == Inf || $max == 0 || $max == Inf;
-        return mv(|@abs).sum if $pv == 1;
-        my $scaled = mv(|@abs.map({ ($_ / $max) ** $pv })).sum.to_scalar;
+        return mv(@abs).sum if $pv == 1;
+        my $scaled = mv(@abs.map({ ($_ / $max) ** $pv })).sum.to_scalar;
         mv($max * ($scaled ** (1 / $pv)))
     }
     method cumsum(:$na_rm = False) {
@@ -277,7 +277,7 @@ our class MathVector does VectorLike does Positional does Iterable is export {
                 @out.push($acc);
             }
         }
-        mv(|@out)
+        mv(@out)
     }
     method cumprod(:$na_rm = False) {
         my $remove = flag($na_rm, 'na_rm');
@@ -296,13 +296,13 @@ our class MathVector does VectorLike does Positional does Iterable is export {
                 @out.push($acc);
             }
         }
-        mv(|@out)
+        mv(@out)
     }
     method diff(:$lag = 1) {
         my $k = count($lag);
         invalid('Lag must be a positive integer') unless $k > 0;
         return mv() if $k >= $!length;
-        mv(|($k ..^ $!length).map(-> $i {
+        mv(($k ..^ $!length).map(-> $i {
             my ($a, $b) = (self.at($i), self.at($i - $k));
             $a ~~ Missing || $b ~~ Missing ?? NA !! ($a - $b)
         }))
@@ -353,6 +353,8 @@ our class MathVector does VectorLike does Positional does Iterable is export {
             sd       => self.sd(:na_rm($r)).to_scalar,
         }
     }
+    method cv(:$na_rm = False, :$percent = False) { coefficient-of-variation(self, :$na_rm, :$percent) }
+    method fivenum(:$na_rm = True) { fivenum-vector(self, :$na_rm) }
     method approx($other, :$tol = 1e-9 --> Bool) {
         my $t = number($tol);
         domain('Tolerance must be a finite nonnegative number') if $t ~~ Missing || $t.isNaN || $t.abs == Inf || $t < 0;
@@ -423,7 +425,7 @@ our class MathVector does VectorLike does Positional does Iterable is export {
                 @out.push($x);
             }
         }
-        mv(|@out)
+        mv(@out)
     }
     method sort(*%o) { self!ordered(False,%o) }
     method argsort(*%o) { self!ordered(True,%o) }
@@ -434,13 +436,13 @@ our class MathVector does VectorLike does Positional does Iterable is export {
         my $descending=flag(%o<descending> // %o<decreasing> // False,'descending');
         my $remove=flag(%o<na_rm> // False,'na_rm') || !(%o<na_last>:exists) || !%o<na_last>.defined;
         my @keep=(^$!length).grep({my $v=self.at($_); !$remove || ($v !~~ Missing && !$v.isNaN)});
-        my $kept=mv(|@keep.map({self.at($_)}));
+        my $kept=mv(@keep.map({self.at($_)}));
         my ($data,$valid)=native-arrays($kept);
         my $out=allocated(int64,@keep.elems);
         invalid('Native sorting allocation failed') unless rkm_order(@keep.elems,$data,$valid,
             ((%o<na_last>:exists) && %o<na_last>.defined && !flag(%o<na_last>,'na_last') ?? -1 !! 1),
             $descending.Int,$out);
-        mv(|(^@keep.elems).map({$indices ?? @keep[$out[$_]] !! $kept.at($out[$_])}))
+        mv((^@keep.elems).map({$indices ?? @keep[$out[$_]] !! $kept.at($out[$_])}))
     }
     method sum(*%o) { reduction(self,'sum',%o) }
     method mean(*%o) { reduction(self,'mean',%o) }
@@ -494,25 +496,88 @@ sub native-arrays(MathVector $v) {
     }
     ($data,$valid)
 }
-our sub seq($from,$to,*%o) is export {
-    allowed(%o,<length length_out by>);
-    invalid('Choose only length, length_out or by') if %o.elems > 1;
-    my ($a,$b)=(vector($from).to_scalar,vector($to).to_scalar);
-    invalid('Sequence endpoints must be finite') if ($a,$b).first({$_ ~~ Missing || $_.isNaN || $_.abs==Inf}).defined;
-    my $n;
-    if %o<by>:exists {
-        my $step=number(%o<by>);
-        invalid('Invalid sequence step') if $step ~~ Missing || !$step || $step.isNaN ||
-            $step.abs==Inf || ($b > $a && $step < 0) || ($b < $a && $step > 0);
-        my $span=($b-$a).abs==Inf ?? $b/$step-$a/$step !! ($b-$a)/$step;
-        $n=count(($span+1e-12).floor+1);
-        return mv(|(^$n).map({my $x=$a+$_*$step; $x.abs==Inf ?? (1-$_/$span)*$a+($_/$span)*$b !! $x}));
+our sub seq(*@pos, *%o) is export {
+    allowed(%o, <from to length length_out by along_with>);
+    invalid('seq accepts at most two positional arguments (from, to)') if @pos.elems > 2;
+    invalid('from supplied twice') if @pos.elems >= 2 && (%o<from>:exists);
+    invalid('to supplied twice') if (@pos.elems == 1 || @pos.elems == 2) && (%o<to>:exists);
+    my $len-spec-count = (%o<length>:exists ?? 1 !! 0) + (%o<length_out>:exists ?? 1 !! 0) + (%o<along_with>:exists ?? 1 !! 0);
+    invalid('Choose only one of length, length_out or along_with') if $len-spec-count > 1;
+    my $has-len = $len-spec-count == 1;
+    my $has-by = %o<by>:exists;
+    my $has-from = @pos.elems == 2 || (%o<from>:exists);
+    my $has-to = @pos.elems >= 1 || (%o<to>:exists);
+    invalid('Choose only length, length_out or by') if $has-from && $has-to && $has-len && $has-by;
+
+    my $n-opt = (%o<length>:exists) ?? count(%o<length>)
+        !! (%o<length_out>:exists) ?? count(%o<length_out>)
+        !! (%o<along_with>:exists) ?? vector(%o<along_with>).length
+        !! Any;
+
+    # Pure seq() or seq(:along_with($x)) / seq(:length_out($n)) without from/to/by
+    if !$has-from && !$has-to && !$has-by {
+        return mv(1) unless $has-len;
+        return mv() if $n-opt == 0;
+        return mv((1 .. $n-opt).List);
     }
-    my $default-len = ($b-$a).abs;
+
+    my $raw-from = @pos.elems == 2 ?? @pos[0] !! (%o<from>:exists ?? %o<from> !! Any);
+    my $raw-to   = @pos.elems == 2 ?? @pos[1] !! (@pos.elems == 1 ?? @pos[0] !! (%o<to>:exists ?? %o<to> !! Any));
+
+    # Case: only from or only to with length_out/length/along_with (and optional by)
+    if $has-len && ($has-from ^^ $has-to) {
+        my $step = $has-by ?? number(%o<by>) !! 1e0;
+        invalid('Invalid sequence step') if $step ~~ Missing || !$step || $step.isNaN || $step.abs == Inf;
+        return mv() if $n-opt == 0;
+        if $has-from {
+            my $a = vector($raw-from).to_scalar;
+            invalid('Sequence endpoints must be finite') if $a ~~ Missing || $a.isNaN || $a.abs == Inf;
+            return mv((^$n-opt).map({ $a + $_ * $step }));
+        } else {
+            my $b = vector($raw-to).to_scalar;
+            invalid('Sequence endpoints must be finite') if $b ~~ Missing || $b.isNaN || $b.abs == Inf;
+            return mv((^$n-opt).map({ $b - ($n-opt - 1 - $_) * $step }));
+        }
+    }
+
+    # Default omitted from/to to 1 (matching R's seq(5) => 1..5, seq(0) => 1,0)
+    my $a = $has-from ?? vector($raw-from).to_scalar !! 1e0;
+    my $b = $has-to   ?? vector($raw-to).to_scalar   !! 1e0;
+    invalid('Sequence endpoints must be finite') if ($a, $b).first({$_ ~~ Missing || $_.isNaN || $_.abs == Inf}).defined;
+
+    if $has-by {
+        my $step = number(%o<by>);
+        invalid('Invalid sequence step') if $step ~~ Missing || !$step || $step.isNaN ||
+            $step.abs == Inf || ($b > $a && $step < 0) || ($b < $a && $step > 0);
+        my $span = ($b - $a).abs == Inf ?? $b / $step - $a / $step !! ($b - $a) / $step;
+        my $n = count(($span + 1e-12).floor + 1);
+        return mv((^$n).map({my $x = $a + $_ * $step; $x.abs == Inf ?? (1 - $_ / $span) * $a + ($_ / $span) * $b !! $x}));
+    }
+    my $default-len = ($b - $a).abs;
     invalid('Sequence span overflows; specify :length or :by explicitly')
-        if !(%o<length>:exists) && !(%o<length_out>:exists) && $default-len == Inf;
-    $n=count(%o<length> // %o<length_out> // ($default-len.Int+1));
-    mv(|(^$n).map({$n==1 ?? $a !! $_==0 ?? $a !! $_==$n-1 ?? $b !! (1-$_/($n-1))*$a+($_/($n-1))*$b}))
+        if !$has-len && $default-len == Inf;
+    my $n = $has-len ?? $n-opt !! count($default-len.Int + 1);
+    return mv() if $n == 0;
+    mv((^$n).map({$n == 1 ?? $a !! $_ == 0 ?? $a !! $_ == $n - 1 ?? $b !! (1 - $_ / ($n - 1)) * $a + ($_ / ($n - 1)) * $b}))
+}
+our sub linspace($start, $stop, $num?, :num(:$n), :$endpoint = True, :$retstep = False) is export {
+    guard();
+    invalid('num supplied twice') if $num.defined && $n.defined;
+    my ($a, $b) = (vector($start).to_scalar, vector($stop).to_scalar);
+    invalid('linspace endpoints must be finite') if ($a, $b).first({$_ ~~ Missing || $_.isNaN || $_.abs == Inf}).defined;
+    my $count = count($num // $n // 50);
+    my $ep = flag($endpoint, 'endpoint');
+    my $rs = flag($retstep, 'retstep');
+    my $div = $ep ?? ($count - 1) !! $count;
+    my $step = $div > 0 ?? (($b - $a).abs == Inf ?? ($b / $div - $a / $div) !! ($b - $a) / $div) !! NaN;
+    my $vec = $count == 0 ?? mv()
+        !! $count == 1 ?? mv($a)
+        !! mv((^$count).map(-> $i {
+            $i == 0 ?? $a
+            !! ($ep && $i == $count - 1) ?? $b
+            !! (($b - $a).abs == Inf ?? (1 - $i / $div) * $a + ($i / $div) * $b !! $a + $i * $step)
+        }));
+    $rs ?? ($vec, $step) !! $vec
 }
 our sub lazy-seq($from, :$by = 1, :$to) is export {
     my $start = vector($from).to_scalar;
@@ -866,7 +931,7 @@ sub invoke($requested, **@args, *%options) {
         invalid("Missing '$key' for $name") unless (%o{$key}:exists) || $value.defined;
         my $v=vector($value); parameter(%s<family>,$key,$v);
         if %s<family> eq 'exp' && $key eq 'rate' { $v=1/$v }
-        if $key eq 'expon_scaled' { $v=mv(|$v.to_list.map({flag($_,'expon_scaled') ?? 2 !! 1})) }
+        if $key eq 'expon_scaled' { $v=mv($v.to_list.map({flag($_,'expon_scaled') ?? 2 !! 1})) }
         if %s<mode> eq 'q' && $j==0 {
             my $log=flag(%o<log_p> // False,'log_p');
             for $v.to_list -> $p {
@@ -940,7 +1005,7 @@ sub invoke($requested, **@args, *%options) {
         $status=rkm_eval($id,$n,$arity,$args,$lt,$lp,Pointer,$result);
     }
     invalid(rkm_last_error() || 'Native call failed') unless $status;
-    my $value=mv(|(^$n).map({@missing[$_] ?? NA !! $result[$_]}));
+    my $value=mv((^$n).map({@missing[$_] ?? NA !! $result[$_]}));
     if $out.defined { $out.set(indices=>[^$n],values=>$value); return $out }
     $value
 }
@@ -995,7 +1060,7 @@ our sub rmultinom($n,:$size!,:$prob!,:$rng,:$out) is export {
         rkm_multinom($draws,$trials,@p.elems,$probabilities,$handle,$buffer)
     });
     invalid(rkm_last_error() || 'Multinomial allocation or validation failed') unless $status;
-    my $result=mv(|(^($draws*@p.elems)).map({$buffer[$_]}));
+    my $result=mv((^($draws*@p.elems)).map({$buffer[$_]}));
     $out.defined ?? $out.set(indices=>[^$result.length],values=>$result) !! $result
 }
 sub reduction($input,$name,%o) {
@@ -1005,7 +1070,7 @@ sub reduction($input,$name,%o) {
     return mv(NA) if !$remove && @x.first(* ~~ Missing).defined;
     return mv(NaN) if !$remove && @x.first({$_ !~~ Missing && $_.isNaN}).defined;
     @x=@x.grep({$_ !~~ Missing && !$_.isNaN});
-    if $name eq 'median' { return mv(NA) unless @x; return quantile-vector(mv(|@x),[.5],{}) }
+    if $name eq 'median' { return mv(NA) unless @x; return quantile-vector(mv(@x),[.5],{}) }
     if $name eq 'logspace_sum' {
         return mv(-Inf) unless @x;
         my $max=@x.max;
@@ -1014,7 +1079,7 @@ sub reduction($input,$name,%o) {
     }
     my %op=sum=>0,mean=>1,min=>2,max=>3,var=>4,sd=>5;
     return mv(NA) if ($name eq 'var'||$name eq 'sd') && @x.elems < 2;
-    my ($data,$valid)=native-arrays(mv(|@x));
+    my ($data,$valid)=native-arrays(mv(@x));
     mv(rkm_reduce(%op{$name},@x.elems,$data,$valid))
 }
 sub quantile-vector($input,$positional,%options) {
@@ -1027,11 +1092,11 @@ sub quantile-vector($input,$positional,%options) {
     my $v=vector($input);
     my @values=$v.to_list;
     my $remove=flag(%o<na_rm> // False,'na_rm');
-    return mv(|(NA xx @p.elems)) if !$remove && @values.first(* ~~ Missing).defined;
-    return mv(|(NaN xx @p.elems)) if !$remove && @values.first({$_ !~~ Missing && $_.isNaN}).defined;
+    return mv((NA xx @p.elems)) if !$remove && @values.first(* ~~ Missing).defined;
+    return mv((NaN xx @p.elems)) if !$remove && @values.first({$_ !~~ Missing && $_.isNaN}).defined;
     my $sorted=$v.sort(:na_rm);
-    return mv(|(NA xx @p.elems)) unless $sorted.length;
-    mv(|@p.map(-> $p {
+    return mv((NA xx @p.elems)) unless $sorted.length;
+    mv(@p.map(-> $p {
         my $position=($sorted.length-1)*$p;
         my $lo=$position.floor.Int; my $hi=$position.ceiling.Int;
         my ($a,$b)=($sorted.at($lo),$sorted.at($hi));
@@ -1097,8 +1162,8 @@ sub average-ranks(@vals) {
 sub pearson-from-pairs(@px, @py) {
     return mv(NA) if @px.elems < 2;
     return mv(NaN) if @px.first(*.abs == Inf).defined || @py.first(*.abs == Inf).defined;
-    my $vx = mv(|@px);
-    my $vy = mv(|@py);
+    my $vx = mv(@px);
+    my $vy = mv(@py);
     my $mx = $vx.mean.to_scalar;
     my $my = $vy.mean.to_scalar;
     my @dx = @px.map(* - $mx);
@@ -1108,8 +1173,8 @@ sub pearson-from-pairs(@px, @py) {
     return mv(NaN) if $sx == 0 || $sy == 0;
     my @nx = @dx.map(* / $sx);
     my @ny = @dy.map(* / $sy);
-    my $num = mv(|(^@px.elems).map({ @nx[$_] * @ny[$_] })).sum.to_scalar;
-    my $den = (mv(|@nx.map({ $_ * $_ })).sum.to_scalar * mv(|@ny.map({ $_ * $_ })).sum.to_scalar).sqrt;
+    my $num = mv((^@px.elems).map({ @nx[$_] * @ny[$_] })).sum.to_scalar;
+    my $den = (mv(@nx.map({ $_ * $_ })).sum.to_scalar * mv(@ny.map({ $_ * $_ })).sum.to_scalar).sqrt;
     return mv(NaN) if $den == 0 || $den.isNaN;
     my $r = $num / $den;
     $r = 1e0 if $r > 1e0;
@@ -1190,9 +1255,9 @@ sub bicor-from-pairs(@px, @py, $c-raw) {
     return mv(NA) if @px.elems < 2;
     return mv(NaN) if @px.first(*.abs == Inf).defined || @py.first(*.abs == Inf).defined;
     sub bicor-norm(@vals) {
-        my $med = mv(|@vals).median.to_scalar;
+        my $med = mv(@vals).median.to_scalar;
         my @dev = @vals.map(* - $med);
-        my $mad = mv(|@dev.map(*.abs)).median.to_scalar;
+        my $mad = mv(@dev.map(*.abs)).median.to_scalar;
         return (False, ()) if $mad == 0 || $mad.isNaN || $mad.abs == Inf;
         my $denom = $c * $mad;
         my @wdev = @dev.map(-> $d {
@@ -1202,14 +1267,14 @@ sub bicor-from-pairs(@px, @py, $c-raw) {
         my $scale = @wdev.map(*.abs).max;
         return (False, ()) if $scale == 0 || $scale.isNaN;
         my @scaled = @wdev.map(* / $scale);
-        my $norm = mv(|@scaled.map({ $_ * $_ })).sum.to_scalar.sqrt;
+        my $norm = mv(@scaled.map({ $_ * $_ })).sum.to_scalar.sqrt;
         return (False, ()) if $norm == 0 || $norm.isNaN;
         return (True, @scaled.map(* / $norm).Array)
     }
     my ($okx, $wx) = bicor-norm(@px);
     my ($oky, $wy) = bicor-norm(@py);
     return mv(NaN) unless $okx && $oky;
-    my $r = mv(|(^@px.elems).map({ $wx[$_] * $wy[$_] })).sum.to_scalar;
+    my $r = mv((^@px.elems).map({ $wx[$_] * $wy[$_] })).sum.to_scalar;
     $r = 1e0 if $r > 1e0;
     $r = -1e0 if $r < -1e0;
     mv($r)
@@ -1221,8 +1286,8 @@ sub covariance($a, $b, :$na_rm = False) {
     return mv(NA) if $status eq 'NA';
     return mv(NaN) if $status eq 'NaN';
     return mv(NA) if $px.elems < 2;
-    my $vx = mv(|$px);
-    my $vy = mv(|$py);
+    my $vx = mv($px);
+    my $vy = mv($py);
     my $mx = $vx.mean.to_scalar;
     my $my = $vy.mean.to_scalar;
     return mv(NaN) if $mx.abs == Inf || $my.abs == Inf;
@@ -1245,6 +1310,43 @@ sub correlation($a, $b, :$method = 'pearson', :$na_rm = False, :$c = 9) {
     }
 }
 our sub dot($a, $b) is export { vector($a).dot($b) }
+sub coefficient-of-variation($input, :$na_rm = False, :$percent = False) {
+    guard();
+    my $remove = flag($na_rm, 'na_rm');
+    my $pct = flag($percent, 'percent');
+    my $v = vector($input);
+    my $s = $v.sd(:na_rm($remove)).to_scalar;
+    return mv(NA) if $s ~~ Missing;
+    return mv(NaN) if $s.isNaN;
+    my $m = $v.mean(:na_rm($remove)).to_scalar;
+    return mv(NA) if $m ~~ Missing;
+    return mv(NaN) if $m.isNaN;
+    my $val = $m == 0 ?? ($s == 0 ?? NaN !! ($s > 0 ?? Inf !! -Inf)) !! ($s / $m);
+    mv($pct ?? $val * 100e0 !! $val)
+}
+sub fivenum-vector($input, :$na_rm = True) {
+    guard();
+    my $remove = flag($na_rm, 'na_rm');
+    my $v = vector($input);
+    my @vals = $v.to_list;
+    if !$remove && @vals.first({ $_ ~~ Missing || $_.isNaN }).defined {
+        return mv(NA, NA, NA, NA, NA);
+    }
+    my $sorted = $v.sort(:na_rm);
+    my $n = $sorted.length;
+    return mv(NA, NA, NA, NA, NA) unless $n;
+    my $n4 = (($n + 3) div 2) / 2;
+    my @d = (1e0, $n4, ($n + 1) / 2, $n + 1 - $n4, $n.Num);
+    mv(@d.map(-> $di {
+        0.5e0 * ($sorted.at($di.floor.Int - 1) + $sorted.at($di.ceiling.Int - 1))
+    }))
+}
+our sub cv($v, :$na_rm = False, :$percent = False) is export {
+    coefficient-of-variation($v, :$na_rm, :$percent)
+}
+our sub fivenum($v, :$na_rm = True) is export {
+    fivenum-vector($v, :$na_rm)
+}
 our sub cov($x, $y, :$na_rm = False) is export { covariance($x, $y, :$na_rm) }
 our sub cor($x, $y, :$method = 'pearson', :$na_rm = False, :$c = 9) is export {
     correlation($x, $y, :$method, :$na_rm, :$c)
@@ -1314,7 +1416,7 @@ multi sub trait_mod:<is>(Routine $r, :$vectorized!) is export {
         return mv() if @vecs.first(*.length == 0).defined;
         my $n = @vecs.map(*.length).max;
         for @vecs -> $v { invalid('Lengths must recycle exactly') if $n % $v.length }
-        mv(|(^$n).map(-> $i {
+        mv((^$n).map(-> $i {
             my @vals = @vecs.map(-> $v { $v.at($i % $v.length) });
             @vals.first(* ~~ Missing).defined ?? NA !! orig(|@vals, |%named)
         }))
@@ -1359,7 +1461,7 @@ our sub parallel-apply($input, &fn, :$chunks = 4) is export {
     my $chunk-size = (($v.length + $k - 1) div $k) max 1;
     my @parts = $v.chunk($chunk-size);
     my @promises = @parts.map(-> $part { start { vector(&fn($part)) } });
-    mv(|await(@promises))
+    mv(await(@promises))
 }
 our sub rmath-supply($batch-size, &draw, :$count, :$rng) is export {
     my $b = count($batch-size);
@@ -1405,7 +1507,7 @@ sub binary($a,$b,$operator) {
     my ($x,$y)=(vector($a),vector($b));
     my $n=$x.length && $y.length ?? ($x.length max $y.length) !! 0;
     invalid('Lengths must recycle exactly') if $n && ($n%$x.length || $n%$y.length);
-    my $result=mv(|(^$n).map(-> $i {
+    my $result=mv((^$n).map(-> $i {
         my ($u,$v)=($x.at($i%$x.length),$y.at($i%$y.length));
         my $unknown=($u ~~ Missing||$v ~~ Missing);
         if $operator eq '&' || $operator eq '|' {

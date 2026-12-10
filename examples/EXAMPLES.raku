@@ -61,4 +61,5 @@ say parallel-simulate(2,-> $w,$i { rnorm(20,:mean($i),:rng($w)).mean.to_scalar }
 my ($cx, $cy) = (mv(1,2,3,4,5,6,NA), mv(2,4,5,4,5,7,99));
 say pearson_correlation_coef($cx,$cy,:na_rm), ' ', spearman_correlation_coef($cx,$cy,:na_rm),
     ' ', kendall_correlation_coef($cx,$cy,:na_rm), ' ', bi_correlation_coef($cx,$cy,:na_rm);
+say cv(mv(2,4,5,4,5,7)), ' ', fivenum(mv(1,2,3,4,5,6)), ' ', linspace(0,1,5), ' ', seq(:from(1),:by(2),:length_out(5));
 say 'Examples completed';

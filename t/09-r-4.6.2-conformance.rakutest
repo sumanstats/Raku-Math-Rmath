@@ -88,6 +88,9 @@ my @cases = (
     ['cor_p',      pearson_correlation_coef(mv(1, 2, 3, 4, 5, 6), mv(2, 4, 5, 4, 5, 7)).to_scalar,  0.87831006565367986e0],
     ['cor_s',      spearman_correlation_coef(mv(1, 2, 3, 4, 5, 6), mv(2, 4, 5, 4, 5, 7)).to_scalar, 0.85331033518792454e0],
     ['cor_k',      kendall_correlation_coef(mv(1, 2, 3, 4, 5, 6), mv(2, 4, 5, 4, 5, 7)).to_scalar,  0.78772636144337616e0],
+    ['cv_x',       cv(mv(2, 4, 5, 4, 5, 7)).to_scalar,                         0.36514837167011077e0],
+    ['fivenum_q1', fivenum(mv(1, 2, 3, 4, 5, 6, 7, 8)).at(1),                  2.5e0],
+    ['fivenum_q3', fivenum(mv(1, 2, 3, 4, 5, 6, 7, 8)).at(3),                  6.5e0],
 );
 
 for @cases -> ($name, $got, $want) {
