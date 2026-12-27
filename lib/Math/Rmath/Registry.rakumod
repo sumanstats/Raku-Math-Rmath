@@ -17,13 +17,13 @@ Name of the operation in R's C library.
 =defn family
 Distribution family or function group.
 =defn mode
-C<d>, C<p>, C<q>, C<r> or C<s> (special or numeric function).
+d, p, q, r or s (special or numeric function).
 =defn variant
-Empty, or the alternative form (C<nchisq>, C<nbeta>, C<nf>, C<nt>, C<nbinom_mu>, ...).
+Empty, or the alternative form (nchisq, nbeta, nf, nt, nbinom_mu, ...).
 =defn params
 Parameter names in C argument order.
 =defn defaults
-Default per parameter; C<Any> means required.
+Default per parameter; Any means required.
 =end pod
 
 #| All operation records, in opcode order.

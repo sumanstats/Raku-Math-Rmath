@@ -8,10 +8,10 @@ Compiles the C bridge and the vendored R sources into C<resources/libraries/> wi
 Set the C<CC> environment variable to choose a compiler (default C<gcc>).
 =end pod
 
-#| Build hook used by zef and by C<tools/build.raku>.
+#| Build hook used by zef and by tools/build.raku.
 unit class Build;
 
-#| Configure and compile the native library under C<$workdir>. Dies if a command fails.
+#| Configure and compile the native library under $workdir. Dies if a command fails.
 method build($workdir) {
     my $root = $workdir.IO.absolute.IO;
     my $compiler = %*ENV<CC> // 'gcc';
