@@ -190,6 +190,27 @@ ecosystem (`zef:sumankhanal` via `fez`):
    so read that list before uploading.
    (Run `fez login` once if you are not already authenticated as `sumankhanal`.)
 
+   **Known `fez` limitations** (seen with `fez` 100.0.2):
+
+   - On Windows, bundling can fail with `Cannot locate native library
+     '...\.zef...\resources\<hash>.dll': error 0x7e`. `fez` is looking for its
+     own compression library in a temporary install folder. Build the archive
+     with Git instead and upload that file (replace `<version>`; the
+     `dist/` prefix is the one `fez` itself uses):
+     ```sh
+     git archive --format=tar.gz --prefix=dist/ -o ../Math-Rmath-<version>.tar.gz HEAD . ":(exclude).agents" ":(exclude).github"
+     tar -tzf ../Math-Rmath-<version>.tar.gz
+     fez upload --file=../Math-Rmath-<version>.tar.gz
+     ```
+     Only committed files are archived. `--file` uploads at once and skips
+     `fez review`.
+   - `fez review` reports `libraries/rmath-raku` as "in meta but unexpected"
+     because the library is built during installation. On Windows it also
+     reports `include\rmath-raku.h` and `include/rmath-raku.h` as different
+     files. Both reports are expected.
+   - Do not run `fez refresh`: it rewrites `META6.json` from the files on disk
+     and would break the `resources` entries.
+
 8. **Tag the release in Git:**
    ```sh
    git tag -a v0.81 -m "Release Math::Rmath 0.81"
