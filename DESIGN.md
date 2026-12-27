@@ -4,20 +4,16 @@
 
 ## Contract and scope
 
-Preserve the Perl module's *observable mathematical API*, translated to Raku:
-`$v.mean` replaces `$v->mean`, `RNG.new(:seed(123))` replaces the Perl constructor,
-and named arguments use `:mean(2)` or `mean => 2`.
+Offer R's mathematical API with Raku conventions: methods such as `$v.mean`,
+constructors such as `RNG.new(:seed(123))`, and named arguments written as
+`:mean(2)` or `mean => 2`.
 
 All numeric operations return MathVector, even for one result. Indexing and
 ordering are zero-based, shorter vectors must recycle exactly, NA differs from
 NaN, and independent RNG objects own complete state. Inversion remains the
 default normal algorithm. Only Rejection sample mode is supported.
 
-This does not emulate Perl list/scalar context, `undef`, `local`, XS magic,
-tied arrays, Perl import lists, the historical `Rmath` function alias, or Perl's
-scalar-overload machinery. Raku equivalents are documented in API and USAGE.
-NativeCall is not an implementation of the Perl XS ABI. Native descriptors
-share the double/validity/owner concepts, not Perl object layouts.
+Native descriptors expose the data, validity bitmap and owner of a vector.
 
 ## Organization
 
@@ -28,13 +24,13 @@ share the double/validity/owner concepts, not Perl object layouts.
 | `vendor/R` | Unmodified, pinned upstream source, including retained standalone examples |
 | `native/bridge.c` | C ABI, owned RNG contexts, serialized Mathlib calls, native sorting/reductions/multinomial |
 | `native/{rng-kernels,knuth,jump-matrices}.inc` | Guarded extraction/adaptation of R's RNG computational code |
-| `native/{uniform,reductions}.h` | Shared range-safe arithmetic algorithms from the Perl implementation |
-| `native/dispatch.inc` | Generated native operation IDs, arity/random classification and calls |
+| `native/{uniform,reductions}.h` | Shared range-safe arithmetic algorithms |
+| `native/dispatch.inc` | Native operation IDs, arity/random classification and calls |
 | `lib/Math/Rmath/Native.rakumod` | NativeCall signatures and installed-resource loading only |
-| `lib/Math/Rmath/Registry.rakumod` | Generated language-neutral operation metadata expressed as Raku data |
+| `lib/Math/Rmath/Registry.rakumod` | Operation metadata expressed as Raku data |
 | `lib/Math/Rmath.rakumod` | Public API; validation, MathVector/storage, RNG ownership and wrappers |
 | `resources/include/rmath-raku.h` | Versioned opaque C interface and ownership contract |
-| `tools` | Build/test entry points and contributor-only reference synchronization |
+| `tools` | Build/test entry points and documentation generators |
 | `t` | API oracle, vectors, RNG state, independent R oracle and edge regressions |
 
 The public module is organized in sections: errors/conversion, storage/vector,
@@ -81,15 +77,14 @@ An as_native descriptor keeps `owner`; a borrowed pointer must never outlive
 that owner, and must never be freed by the receiving C/NativeCall code.
 Its bitmap offset is explicit. Mutations remain visible through shared views.
 
-Unlike the Perl XS engine, this first Raku dispatcher **marshals recycled
+The dispatcher **marshals recycled
 arguments into a contiguous temporary matrix** before each native batch call.
-It does not claim zero-copy mathematical dispatch or Perl-level throughput.
+It does not claim zero-copy mathematical dispatch or maximum throughput.
 This snapshots inputs before callbacks and overlapping output writes. Native
 Mathlib performs the computational loop; Raku handles validation and conversion.
 Output is committed to `out`/inplace storage only after successful completion.
-Consequently Raku can safely commit into shared-view output storage: unlike
-the Perl XS engine's shared-output rejection, all inputs have already been
-snapshotted. This is intentional broader acceptance, not a zero-copy claim.
+Consequently it is safe to commit into shared-view output storage, because all
+inputs have already been snapshotted.
 
 RNG contexts are allocated/freed in the same shared library. Their Raku owner
 holds callback closures strongly; finalization frees its context. Constructor

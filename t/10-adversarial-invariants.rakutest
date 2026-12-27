@@ -1,5 +1,5 @@
 use v6.d;
-# Adversarial, property-based, and invariant tests independent of static R/Perl fixtures.
+# Adversarial, property-based, and invariant tests independent of static reference fixtures.
 use Test;
 use NativeCall;
 use Math::Rmath;

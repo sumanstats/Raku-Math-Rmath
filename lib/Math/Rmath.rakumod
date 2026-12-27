@@ -69,7 +69,7 @@ An owned random stream. Functions use :rng, else $*RMATH-RNG, else a process def
 
 =head2 Adding a function
 
-Sections between C<BEGIN GENERATED> and C<END GENERATED> are written by C<tools/sync-perl-reference.pl>, which keeps the documentation attached to them.
+Keep the order of records in C<Registry.rakumod>, the opcodes in C<native/dispatch.inc> and the indexes passed to C<invoke> identical.
 A new native operation needs a registry record, a dispatch case, a wrapper with a C<#|> comment, and entries in C<USAGE.md> and C<API.md>.
 Then run C<raku tools/build.raku> and C<raku tools/test.raku>. See C<CONTRIBUTION.md> for the full checklist.
 

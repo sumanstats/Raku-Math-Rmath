@@ -291,7 +291,7 @@ interface.
 | `$v.copy` | None | None; independent storage, inplace flag reset |
 | `$v.to_scalar` | None | None; requires length one |
 | `$v.to_list`, `$v.list`, `$v.Seq`, `$v.Slip` | None | None; explicit List/Seq/Slip conversions (`MathVector` does `Positional` and `Iterable`) |
-| `$v.to_arrayref` | None | None; returns a Raku Array copy, not a Perl reference |
+| `$v.to_arrayref` | None | None; returns a Raku Array copy, not a view |
 | `$v.inplace` | None | None; enables implicit output mode, returns self |
 | `$v.not_inplace` | None | None; clears implicit output mode, returns self |
 | `$v.is-inplace` | None | None; reads the inplace flag, initially False |
@@ -564,7 +564,7 @@ say rf(6, :df1(5), :df2(8), :ncp(2), :$rng);
 say rt(6, :df(8), :ncp(-1), :$rng);
 ```
 
-The last three are the same batch compositions as the Perl API. Their component
+The last three are batch compositions. Their component
 draw order matters for replay; replacing them with per-observation loops gives
 a different seeded stream. An exact seeded match is not a requirement that
 different R/per-module high-level compositions use the same algorithm.
@@ -623,7 +623,7 @@ RNGkind(:normal_kind('Box-Muller'));
 set_seed(123);
 ```
 
-This is Raku dynamic scope, not Perl `local`. Do not create a lexical ordinary
+This is Raku dynamic scope. Do not create a lexical ordinary
 variable called RNG expecting it to override generation. Use the explicit
 argument for library APIs and concurrent simulations.
 
@@ -870,10 +870,7 @@ For object identity use `===`, not `==`.
 ## Update the module after changing source
 
 Run the following from the **Raku distribution directory**, which contains
-`META6.json`, `Build.rakumod` and `USAGE.md`. In this repository that is
-`raku/Math-Rmath`; in the standalone download it is the extracted top directory.
-Raku and Perl distributions are independent: rebuilding the Perl XS module
-does **not** rebuild or reinstall this Raku module.
+`META6.json`, `Build.rakumod` and `USAGE.md`. That is the top directory of the repository or downloaded archive.
 
 ### 1. Choose the appropriate update path
 
@@ -934,27 +931,17 @@ raku tools/update-usage.raku
 raku tools/update-usage.raku --check
 ```
 
-This requires Raku only, not Perl, R or a compiled library. It updates this
+This requires Raku only, not R or a compiled library. It updates this
 USAGE table, not the manually maintained helper/method tables. When changing
 a helper/method signature, update the corresponding manual row and example too.
 
-The authoritative cross-language function inventory is the Perl reference
-registry. In the complete monorepo, after an intentional API change there:
-
-```sh
-perl tools/sync-perl-reference.pl
-raku tools/update-usage.raku --check
-```
-
-The synchronizer regenerates registry/dispatch/wrappers, the API catalog and
-this numerical usage table, and recopies the pinned vendor snapshot. It
-requires the sibling Perl source tree; it is **not** an end-user build step.
-Do not change one language's operation IDs independently, or edit only a
-generated Raku registry/dispatch file.
+The function inventory is maintained by hand. After an intentional API change,
+keep `Registry.rakumod`, `native/dispatch.inc`, the wrappers in `Rmath.rakumod`
+and the API catalog in step, then run `raku tools/update-usage.raku --check`.
 
 If mathematical behavior or stream consumption changes, regenerate the
 appropriate reference fixtures using the contributor tools and independently
-verify them. `tools/reference-cases.pl` needs the built sibling Perl reference;
+verify them. `t/reference.tsv` holds recorded reference values;
 `tools/r-reference.R` needs the explicitly supported R runtime. Do not replace
 expected values with new module output simply to make a failure disappear.
 Review API/DESIGN/USAGE descriptions of any intentional behavior change.
@@ -971,7 +958,7 @@ For example, the next decimal release after 0.80 could be **0.81**.
 | `META6.json` | Change the distribution's string `version` |
 | `lib/Math/Rmath.rakumod` | Change the public `VERSION` constant to match |
 | `CMakeLists.txt` | Change the binding's `project(... VERSION ...)` |
-| `README.md`, `API.md` and other versioned release headers | Keep release labels accurate |
+| `README.rakudoc`, `API.md` and other versioned release headers | Keep release labels accurate |
 | `Changes` | Record version/date and the changes shipped |
 
 These are the **binding's** versions, not R's version. A wrapper bug fix must
@@ -1013,11 +1000,11 @@ headers, docs, fixtures and hidden workflow files. Exclude build/precompile
 caches. Rebuild platform libraries on the target OS; a Linux `.so` is not a
 Windows `.dll` or macOS `.dylib`. Run the supplied three-platform CI and
 report only checks that actually passed. See CONTRIBUTION for release and
-upstream-vendoring details; Raku releases are not Perl CPAN uploads.
+upstream-vendoring details.
 
 ## Verification and limits
 
-The tests cover all registered specs against the Perl module, every built-in
+The tests cover all registered specs against recorded reference values, every built-in
 uniform/normal combination against R 4.6.2 fixtures (including complete state),
 cache/checkpoint replay, callbacks, views/bitmap boundaries, exact recycling,
 zero-draw validation, special-function poles, wide uniforms and extreme summaries.

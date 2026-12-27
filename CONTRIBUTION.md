@@ -14,7 +14,8 @@ R 4.6.2 Mathlib C sources and a thin language-neutral C ABI bridge.
 ├── CMakeLists.txt                # C11 build for librmath-raku (.so / .dylib / .dll)
 ├── LICENSE                       # GPL-2.0-or-later
 ├── Changes                       # Release history
-├── README.md                     # Overview, runnable synopsis, build & install instructions
+├── README.rakudoc                # README source (RakuDoc)
+├── README.md                     # Generated from README.rakudoc for GitHub
 ├── USAGE.md                      # End-user guide & complete argument/default tables
 ├── API.md                        # Formal contracts & generated Mathlib operation catalog
 ├── DESIGN.md                     # Architecture, memory ownership, ABI & numerical policy
@@ -49,11 +50,10 @@ R 4.6.2 Mathlib C sources and a thin language-neutral C ABI bridge.
 │   ├── build.raku                # Local CMake/Ninja build helper
 │   ├── test.raku                 # Runs all t/*.rakutest files in order
 │   ├── update-usage.raku         # Regenerates or checks (--check) USAGE.md argument tables
+│   ├── update-readme.raku        # Regenerates or checks README.md from README.rakudoc
 │   ├── r-reference.R             # Regenerates t/r-reference.tsv using R 4.6.2
-│   ├── sync-perl-reference.pl    # Optional monorepo maintainer sync from Perl reference
-│   └── reference-cases.pl        # Optional monorepo maintainer fixture generator
 └── t/
-    ├── 01-api.rakutest           # Exports, calling conventions, Perl/R reference fixtures
+    ├── 01-api.rakutest           # Exports, calling conventions, reference fixtures
     ├── 02-vectors.rakutest       # MathVector arithmetic, views, NA/NaN, summaries, sorting
     ├── 03-rng.rakutest           # RNG kinds, normal kinds, states, callbacks, checkpoints, CMRG
     ├── 04-r-reference.rakutest   # All 35 (uniform, normal) RNG pairs vs R 4.6.2 states/draws
@@ -83,6 +83,7 @@ cd Raku-Math-Rmath
 raku tools/build.raku
 raku tools/test.raku
 raku tools/update-usage.raku --check
+raku tools/update-readme.raku --check
 raku -Ilib examples/EXAMPLES.raku
 ```
 
@@ -93,9 +94,9 @@ suppress compiler warnings.
 ### Source documentation
 
 Every declaration has a RakuDoc `#|` comment, and each `.rakumod` file has a
-`=begin pod` overview. Keep them current. `tools/sync-perl-reference.pl` also
-copies `native/uniform.h` from the Perl monorepo: carry the NaN check in
-`mv_dunif` upstream before running it.
+`=begin pod` overview. Keep them current.
+
+Edit `README.rakudoc`, never `README.md`, then run `raku tools/update-readme.raku`.
 
 ### Contribution guidelines by area
 
@@ -103,12 +104,12 @@ copies `native/uniform.h` from the Perl monorepo: carry the NaN check in
    - Implement both the exported free function and, where natural, a `MathVector` method in `lib/Math/Rmath.rakumod`.
    - Follow the module's NA/NaN precedence (`NA` dominates `NaN` when `:na_rm` is False; explicit `:na_rm` removes both) and typed exception hierarchy (`X::Rmath::InvalidArgument`, `X::Rmath::Domain`, `X::Rmath::Unsupported`).
    - **Never slip large lists into `mv(|...)`** — always pass a single `List`/`Array`/`Seq` as `mv($list)` so Windows' 1 MB thread stack never overflows on large vectors.
-   - Document the new function in `USAGE.md` (both the argument table and an executable ` ```raku ` block), `API.md`, `README.md` (if headline-worthy), `examples/EXAMPLES.raku`, and `Changes`.
+   - Document the new function in `USAGE.md` (both the argument table and an executable ` ```raku ` block), `API.md`, `README.rakudoc` (if headline-worthy), `examples/EXAMPLES.raku`, and `Changes`.
    - Add unit tests in `t/07-raku-features.rakutest` and R 4.6.2 reference assertions in `t/09-r-4.6.2-conformance.rakutest`.
 
 2. **Adding or changing a native Mathlib function:**
    - Verify the exact R 4.6.2 C prototype, parameterization (e.g., `rate` vs `scale`, `prob` vs `mu`), and domain checks before touching code.
-   - Keep `lib/Math/Rmath/Registry.rakumod`, `native/dispatch.inc`, `lib/Math/Rmath.rakumod`, `USAGE.md`, and `API.md` synchronized (using `tools/sync-perl-reference.pl` when working in the monorepo, or opening an issue/PR proposing the registry addition).
+   - Keep `lib/Math/Rmath/Registry.rakumod`, `native/dispatch.inc`, `lib/Math/Rmath.rakumod`, `USAGE.md`, and `API.md` synchronized by hand.
    - Run `raku tools/update-usage.raku` to refresh the generated tables and verify `raku tools/update-usage.raku --check`.
 
 3. **Editing the C bridge (`native/bridge.c` or `resources/include/rmath-raku.h`):**
@@ -137,7 +138,7 @@ ecosystem (`zef:sumankhanal` via `fez`):
    - `META6.json` (`"version"`, confirm `"auth": "zef:sumankhanal"`, `"authors": ["Dr Suman Khanal"]`, and `"source-url": "https://github.com/sumanstats/Raku-Math-Rmath"`)
    - `lib/Math/Rmath.rakumod` (`our constant VERSION = '...';`)
    - `CMakeLists.txt` (`project(MathRmathRaku VERSION ... LANGUAGES C)`)
-   - `README.md`, `API.md`, `DESIGN.md` header version lines
+   - `README.rakudoc` (then run `raku tools/update-readme.raku`), `API.md`, `DESIGN.md` header version lines
    - `Changes` — move release notes out of `Unreleased` under the new version and ISO date (`YYYY-MM-DD`).
 
 2. **Refresh and verify generated documentation tables:**

@@ -6,7 +6,7 @@
   "description": "NativeCall vector bindings to standalone R 4.6.2 Mathlib",
   "authors": ["Dr Suman Khanal"],
   "license": "GPL-2.0-or-later",
-  "perl": "6.d",
+  "raku": "6.d",
   "source-url": "https://github.com/sumanstats/Raku-Math-Rmath",
   "support": {
     "source": "https://github.com/sumanstats/Raku-Math-Rmath",

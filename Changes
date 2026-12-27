@@ -13,9 +13,10 @@ Revision history for Raku Math::Rmath (Author: Dr Suman Khanal)
     Fixed: dunif(NaN) on an interval wider than the double range.
     Added RakuDoc documentation, regression tests, README examples and
     per-platform CI workflows with badges.
+    README is maintained in RakuDoc (README.rakudoc).
 
 0.8  2026-12-09
-    Initial Raku NativeCall counterpart to the Perl Math::Rmath API.
+    Initial Raku NativeCall release of the Math::Rmath API.
     Pinned R 4.6.2 Mathlib; GCC/CMake/Ninja shared-library resource builds.
     Vector arithmetic, NA/NaN, views, native sorting and range-safe summaries.
     Owned R-compatible uniform/normal RNGs, callbacks, CMRG jumps and checkpoints.
@@ -30,5 +31,5 @@ Revision history for Raku Math::Rmath (Author: Dr Suman Khanal)
     Hardened Raku/C boundary (OS mutex, NULL pointer/callback guards, DESTROY
     idempotency, empty Range slicing, stack-safe mv construction for Windows)
     and three-OS GitHub Actions workflow.
-    Complete USAGE argument/default tables, automated drift checking, Perl/R
+    Complete USAGE argument/default tables, automated drift checking, R
     reference fixtures, edge tests, contributor and end-user documentation.

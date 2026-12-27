@@ -10,7 +10,7 @@
 R-compatible random number streams, statistical summaries, correlations, and
 idiomatic Raku data-science tools (`Positional`/`Iterable` vectors, `dist(...)`
 objects, `is vectorized`, Sets/Bags/Mixes, lazy sequences, and CMRG-backed
-parallelism) to Raku via `NativeCall` — with **no R or Perl runtime required**.
+parallelism) to Raku via `NativeCall` — with **no R runtime required**.
 
 ## Synopsis
 
@@ -269,10 +269,12 @@ Windows. On macOS, point `CC` to Homebrew GCC (for example
 Windows, run from an MSYS2 UCRT64 shell with MinGW-w64 GCC, CMake, Ninja, and
 Rakudo on `PATH`.
 
-Neither Perl, XS, R, nor a system `libRmath` is required to build, install, or
+Neither R nor a system `libRmath` is required to build, install, or
 use this module.
 
 ## Documentation
+
+This page is generated from [README.rakudoc](README.rakudoc).
 
 Every module, class, method and function carries RakuDoc. Read it with
 `raku -Ilib --doc lib/Math/Rmath.rakumod` (after building), or from code with

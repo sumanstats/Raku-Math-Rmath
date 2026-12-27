@@ -34,4 +34,7 @@ for $root.add('lib/Math/Rmath.rakumod').lines -> $line {
         $reference.contains('`Math::Rmath::' ~ $name ~ '('),
         "$name public function is present in the end-user reference";
 }
+my $readme=run $*EXECUTABLE.Str,$root.add('tools/update-readme.raku').Str,'--check',:out,:err;
+$readme.out.slurp-rest; $readme.err.slurp-rest;
+is $readme.exitcode,0,'README.md matches README.rakudoc';
 done-testing;

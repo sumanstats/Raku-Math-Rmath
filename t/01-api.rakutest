@@ -5,8 +5,8 @@ use Math::Rmath::Native;
 use Math::Rmath::Registry;
 
 is rkm_abi_version(),1,'versioned standalone C ABI';
-is specs().elems,130,'same 130 native operation specifications as Perl';
-for $?FILE.IO.parent.add('perl-reference.tsv').lines.grep(!*.starts-with('#')) -> $line {
+is specs().elems,130,'same 130 native operation specifications';
+for $?FILE.IO.parent.add('reference.tsv').lines.grep(!*.starts-with('#')) -> $line {
     my ($name,$variant,$parameters,$expected)=$line.split("\t",:skip-empty(False));
     my %options=$parameters.split(',').map({my ($k,$v)=.split('='); $k=>$v.Num}).Hash;
     set_seed(42);
@@ -17,7 +17,7 @@ for $?FILE.IO.parent.add('perl-reference.tsv').lines.grep(!*.starts-with('#')) -
     for @want.kv -> $i,$want {
         my $got=$result.at($i);
         ok $got==$want || ($got.isNaN && $want.isNaN) ||
-            (($got-$want).abs <= 2e-13*(1+$want.abs)),"$name $variant element $i matches Perl";
+            (($got-$want).abs <= 2e-13*(1+$want.abs)),"$name $variant element $i matches the reference";
     }
 }
 done-testing;

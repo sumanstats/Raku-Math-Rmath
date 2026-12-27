@@ -27,7 +27,7 @@ Use `$v.sqrt`, `$v.log`, `$v.abs`, `$v.exp` or qualified
 `Math::Rmath::sqrt($v)` for vector results; `:math` additionally imports these
 four names (`use Math::Rmath :DEFAULT, :math;` imports both groups).
 `Inf`, `-Inf` and `NaN` are already Raku constants.
-Perl-style symbol import lists are not emulated; Raku uses export tags.
+Imports are selected with Raku export tags.
 
 Sorting is **not** exported: use `$v.sort` or `Math::Rmath::sort($v)`.
 
@@ -48,7 +48,7 @@ are rejected before drawing. NA/NaN parameters propagate.
 
 Noncentral `d/p/q` variants select by `ncp` for chisq/beta/f/t.
 `rnbinom(:mu(...))` selects the mean-parameterized form; do not also pass prob.
-`rbeta`, `rf`, `rt` with ncp use the Perl-compatible batch compositions, not
+`rbeta`, `rf`, `rt` with ncp use batch compositions, not
 new upstream standalone functions. `rchisq` uses R's noncentral native kernel.
 `ptukey/qtukey` expose nmeans, df and nranges (default 1).
 
@@ -224,19 +224,18 @@ checked. Contiguous views retain their Storage after the original variable
 goes out of scope. Gather/copy operations are independent. All assignment
 indexes are validated before any write; duplicate destinations use the last
 value. `out` must be a MathVector of exact result length.
-Raku stages inputs and therefore also accepts shared-view outputs safely;
-the Perl XS implementation rejects these. See DESIGN for this explicit
-implementation-dependent difference.
+Inputs are copied before the native call, so shared-view outputs are accepted
+safely. See DESIGN.
 For installed packages whose resource filenames are hashed, `include_dir`
 materializes the canonical header name under XDG_CACHE_HOME (or ~/.cache);
 the returned directory can be passed to a C compiler's include search path.
 
 Arithmetic `+ - * / ** %` is elementwise with exact recycling and reverse
-operands. `%` retains the Perl module's R-style floor-remainder semantics,
+operands. `%` uses R-style floor-remainder semantics,
 including its signed-infinity/large-divisor handling. Fractional powers of negative real values yield NaN, not
 Raku Complex. Comparisons `< <= > >= == !=` return numeric mask vectors.
 Use `.to_scalar` for an ordinary Boolean comparison on a one-element result.
-The Raku bit-operator spellings **+& and +|** implement the Perl API's
+The Raku bit-operator spellings **+& and +|** implement
 three-valued vector logical operations; they do not manipulate double bits.
 Unary minus returns a vector. Whole-vector Bool coercion throws; numeric
 coercion requires exactly one value. Interpolation shows at most 12 elements.
@@ -374,7 +373,7 @@ Integer state restore clears the Box-Muller spare; full checkpoints restore it.
 | `set_seed(seed)` | Seed resolved RNG, return it |
 | `RNGkind()` | Query uniform kind |
 | `RNGkind(name,:normal_kind(...),:sample_kind('Rejection'))` | Replace resolved RNG using old-uniform-to-seed transition |
-| `Random_seed()`, `Random_seed(@state)` | Get/replace resolved integer state; always Array (no Perl context) |
+| `Random_seed()`, `Random_seed(@state)` | Get/replace resolved integer state; always Array (regardless of calling context) |
 | `nextRNGStream(@state)` | New CMRG state after 2^127 jump, preserving source |
 | `nextRNGSubStream(@state)` | New CMRG state after 2^76 jump, preserving source |
 | `rmultinom(n,:size(trials),:prob(@weights),:rng($r),:out($v))` | Flattened draw-major counts; length n × categories |
@@ -394,6 +393,6 @@ Domain covers distribution constraints; Unsupported covers unsupported kinds,
 stream/checkpoint capabilities and quantile type. Raku's own signature/type
 checks can also reject malformed calls before the wrapper runs.
 
-Raku invokes NativeCall, not Perl XS; do not pass Perl addresses into this ABI.
+Raku reaches the native code only through this NativeCall ABI.
 The installed C header documents allocation ownership. Raw native calls cannot
 validate arbitrary pointers. The wrapper does not claim PDL integration.

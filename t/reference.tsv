@@ -1,4 +1,4 @@
-# Generated against the Perl Math::Rmath API, R 4.6.2 vendor; do not edit.
+# Recorded reference values for every operation (R 4.6.2 Mathlib); regression fixture.
 dnorm		x=1,mean=0,sd=1	0.24197072451914337
 pnorm		q=1,mean=0,sd=1	0.84134474606854293
 qnorm		p=0.37,mean=0,sd=1	-0.33185334643681652

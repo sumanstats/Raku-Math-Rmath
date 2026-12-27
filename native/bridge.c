@@ -48,7 +48,7 @@ RK_API int rkm_abi_version(void) { return 1; }
 RK_API double rkm_scalbn(double x,int n) { return scalbn(x,n); }
 RK_API int rkm_exponent(double x) { int n=0; frexp(x,&n); return n; }
 RK_API double rkm_power(double x,double y) { return R_pow(x,y); }
-/* Same interpreter-style floor remainder as the Perl vector engine. */
+/* Floored remainder with R's handling of infinite and very large divisors. */
 RK_API double rkm_remainder(double a,double b) {
     if(b==0) return NAN;
     if(fabs(b)*LDBL_EPSILON>1 && isfinite(a) && fabs(a)<=fabs(b)) {

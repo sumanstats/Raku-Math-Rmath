@@ -34,7 +34,7 @@ my $small=dwilcox([0,1,2],:m(2),:n(3)).to_list;
 dwilcox([0,1,2],:m(10),:n(12));
 is-deeply dwilcox([0,1,2],:m(2),:n(3)).to_list,$small,'Wilcoxon dimension decrease invalidates cache';
 ok (mv(-1)**.5).to_scalar.isNaN,'fractional power of negative uses C double NaN';
-is (mv(-3)%2).to_scalar,1,'floor remainder matches the Perl module and R';
+is (mv(-3)%2).to_scalar,1,'floor remainder matches R';
 my $p=mv(NA xx 20);
 my $v=$p.slice('9:15'); $v.set(indices=>[0,6],values=>[2,3]);
 is $p.at(9),2,'bitmap writes cross byte boundaries';
@@ -61,7 +61,7 @@ for <rbeta rf rt> -> $name {
     } else {
         $expected=rnorm(4,:mean(.7),rng=>$copy)/(rchisq(4,:df(7),rng=>$copy)/7).sqrt;
     }
-    is-deeply $result.to_list,$expected.to_list,"$name preserves Perl batch draw order";
+    is-deeply $result.to_list,$expected.to_list,"$name preserves the batch draw order";
     is-deeply $rng.state,$copy.state,"$name final state";
 }
 my $x=RNG.new(:seed(7));
@@ -80,7 +80,7 @@ is-deeply $x.state,$y.state,'shared RNG calls serialize safely across Raku tasks
     dies-ok {RNGkind('Mersenne-Twister',:normal_kind('invalid normal'))},'normal choice validated first';
     is-deeply Random_seed(),$before,'invalid normal choice preserves state';
     RNGkind(Any,'Box-Muller');
-    is $*RMATH-RNG.normal_kind,'Box-Muller','Perl-compatible second positional normal algorithm';
+    is $*RMATH-RNG.normal_kind,'Box-Muller','R-style second positional normal algorithm';
     Random_seed($before);
     is-deeply Random_seed(),$before,'global integer state replacement';
 }
