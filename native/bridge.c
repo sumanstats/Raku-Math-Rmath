@@ -48,16 +48,14 @@ RK_API int rkm_abi_version(void) { return 1; }
 RK_API double rkm_scalbn(double x,int n) { return scalbn(x,n); }
 RK_API int rkm_exponent(double x) { int n=0; frexp(x,&n); return n; }
 RK_API double rkm_power(double x,double y) { return R_pow(x,y); }
-/* Floored remainder with R's handling of infinite and very large divisors. */
+/* Floored remainder: the result takes the sign of the divisor, as R's %%.
+ * fmod is exact and needs no long double, whose width differs by platform. */
 RK_API double rkm_remainder(double a,double b) {
     if(b==0) return NAN;
-    if(fabs(b)*LDBL_EPSILON>1 && isfinite(a) && fabs(a)<=fabs(b)) {
-        if(fabs(a)==fabs(b)) return 0;
-        return ((a<0&&b>0)||(b<0&&a>0)) ? a+b : a;
-    }
-    double q=a/b;
-    long double remainder=(long double)a-floor(q)*(long double)b;
-    return (double)(remainder-floorl(remainder/b)*b);
+    double remainder=fmod(a,b);
+    if(remainder==0) return 0;
+    if((remainder<0)!=(b<0)) remainder+=b;
+    return remainder;
 }
 
 typedef double (*RkmCallback)(void);

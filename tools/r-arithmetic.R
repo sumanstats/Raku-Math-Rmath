@@ -14,7 +14,16 @@ x <- rep(s, each = length(s)); y <- rep(s, times = length(s))
 ops <- list("+" = `+`, "-" = `-`, "*" = `*`, "/" = `/`, "**" = `^`, "%" = `%%`,
             "<" = `<`, "<=" = `<=`, ">" = `>`, ">=" = `>=`, "==" = `==`,
             "!=" = `!=`, "&" = `&`, "|" = `|`)
-for (op in names(ops)) add(op, x, y, suppressWarnings(ops[[op]](x, y)))
+for (op in names(ops)) {
+    keep <- rep(TRUE, length(x))
+    # When the quotient exceeds 2^53, R warns that %% has lost all accuracy;
+    # t/11-regressions.rakutest checks the exact remainder instead.
+    if (op == "%") keep <- is.na(x / y) | is.infinite(x) | y %in% 0 | abs(x / y) < 2^53
+    # A remainder that rounds to the divisor itself is also left to that file.
+    if (op == "%") keep <- keep &
+        !(is.finite(x) & is.finite(y) & x != 0 & sign(x) != sign(y) & x + y == y) %in% TRUE
+    add(op, x[keep], y[keep], suppressWarnings(ops[[op]](x[keep], y[keep])))
+}
 
 vectors <- list(
     c(9, 20, NaN, 3, 7, NA, 8), c(9, 20, 3, 7, 8), c(1e16, 1, 1, 1, 1),

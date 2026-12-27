@@ -1,6 +1,7 @@
 Revision history for Raku Math::Rmath (Author: Dr Suman Khanal)
 
 0.82  2026-12-27
+    Fixed: % could give wrong remainders on macOS and Windows (1 % 0.1 gave 0).
     Fixed: 1 ** NA and NA ** 0 returned NA; they now give 1 as in R.
     Fixed: cumsum() lost small terms and stayed Inf after an intermediate
     overflow; each entry is now the correctly rounded sum.

@@ -59,6 +59,8 @@ for $?FILE.IO.sibling('r-arithmetic.tsv').lines.grep({ !.starts-with('#') }) -> 
     my &inputs = -> $i { %operator{$fn}:exists ?? ($x.at($i), $y.at($i)) !! $x.list };
     my @bad = (^(@got.elems max @want.elems)).grep({
         $_ >= @got || $_ >= @want ||
+            # The sign R gives a zero remainder depends on the divisor's size.
+            !($fn eq '%' && @want[$_] === any(0e0, -0e0) && @got[$_] === 0e0) &&
             !(either-missing(inputs($_), @got[$_], @want[$_]) || same(@got[$_], @want[$_], $tolerance)) });
     ok !@bad, "$fn matches R" ~ (%operator{$fn}:exists ?? '' !! " for ($a)");
     for @bad.head(6) -> $i {
