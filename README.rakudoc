@@ -4,7 +4,7 @@
 =for comment :badges
 linux:Linux macos:macOS windows:Windows
 
-B<Author:> Dr Suman Khanal · B<Version:> 0.81 · B<Auth:> C<zef:sumankhanal> · B<Mathlib:> R 4.6.2 · B<Binding:> NativeCall · B<Repository:> L<https://github.com/sumanstats/Raku-Math-Rmath>
+B<Author:> Dr Suman Khanal · B<Version:> 0.82 · B<Auth:> C<zef:sumankhanal> · B<Mathlib:> R 4.6.2 · B<Binding:> NativeCall · B<Repository:> L<https://github.com/sumanstats/Raku-Math-Rmath>
 
 C<Math::Rmath> brings R 4.6.2's standalone C Mathlib, native binary64 vectors,
 R-compatible random number streams, statistical summaries, correlations, and

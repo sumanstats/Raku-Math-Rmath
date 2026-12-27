@@ -1,5 +1,5 @@
 use v6.d;
-# Regression tests for defects fixed in 0.81. Author: Dr Suman Khanal
+# Regression tests for defects fixed in 0.81 and 0.82. Author: Dr Suman Khanal
 use Test;
 use lib $?FILE.IO.parent.parent.add('lib').Str;
 use Math::Rmath;
@@ -53,6 +53,40 @@ subtest 'callback RNGs call their own callbacks' => {
 
 subtest 'wide dunif propagates NaN' => {
     ok dunif(NaN, :min(-1.5e308), :max(1.5e308)).to_scalar.isNaN, 'NaN in, NaN out';
+};
+
+subtest 'powers that do not depend on the unknown value' => {
+    is (1 ** mv(NA, NaN)).to_list, (1e0, 1e0), '1 ** NA and 1 ** NaN';
+    is (mv(NA, NaN) ** 0).to_list, (1e0, 1e0), 'NA ** 0 and NaN ** 0';
+    ok (mv(NA) ** 2).at(0) === NA, 'NA ** 2 stays NA';
+    ok (2 ** mv(NA)).at(0) === NA, '2 ** NA stays NA';
+};
+
+subtest 'cumsum is correctly rounded and recovers from overflow' => {
+    is-deeply mv(1e16, 1, 1, 1, 1).cumsum.to_list,
+        (1e16, 1e16, 10000000000000002e0, 10000000000000004e0, 10000000000000004e0), 'small terms';
+    is-deeply mv(1e308, 1e308, -1e308).cumsum.to_list, (1e308, Inf, 1e308), 'overflow';
+    is mv(Inf, -Inf).cumsum.at(0), Inf, 'first infinity';
+    ok mv(Inf, -Inf).cumsum.at(1).isNaN, 'Inf - Inf';
+    my @missing = mv(1, NA, 2).cumsum.to_list;
+    ok @missing[1] === NA && @missing[2] === NA, 'NA poisons later entries';
+    is-deeply mv(1, NA, 2).cumsum(:na_rm).to_list, (1e0, 1e0, 3e0), 'na_rm';
+    is mv().cumsum.length, 0, 'empty';
+};
+
+subtest 'cumprod has no intermediate overflow or underflow' => {
+    is-approx mv(1e308, 10, 0.1).cumprod.at(2), 1e308, 'overflow', :rel-tol(1e-15);
+    is-approx mv(1e-300, 1e-300, 1e300).cumprod.at(2), 1e-300, 'underflow', :rel-tol(1e-15);
+    is mv(1e308, 10, 0.1).cumprod.at(1), Inf, 'the overflowing entry itself';
+    is-deeply mv(5, 0, 3).cumprod.to_list, (5e0, 0e0, 0e0), 'zero';
+    ok mv(0, Inf).cumprod.at(1).isNaN, '0 * Inf';
+};
+
+subtest 'logspace_sum keeps terms far below the largest' => {
+    is logspace_sum(mv(0, -40)).at(0), (-40e0).exp, 'tiny term';
+    is logspace_sum(mv(-Inf, -Inf)).at(0), -Inf, 'all zero probabilities';
+    is logspace_sum(mv(3)).at(0), 3e0, 'single term';
+    is logspace_sum(mv(1000, 1000)).at(0), 1000e0 + 2e0.log, 'large terms';
 };
 
 done-testing;

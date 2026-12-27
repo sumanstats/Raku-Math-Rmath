@@ -1,7 +1,7 @@
 {
   "meta-version": "0",
   "name": "Math::Rmath",
-  "version": "0.81",
+  "version": "0.82",
   "auth": "zef:sumankhanal",
   "description": "NativeCall vector bindings to standalone R 4.6.2 Mathlib",
   "authors": ["Dr Suman Khanal"],
