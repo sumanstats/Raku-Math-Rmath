@@ -1,5 +1,19 @@
 Revision history for Raku Math::Rmath (Author: Dr Suman Khanal)
 
+0.81  2026-12-27
+    Fixed: element-wise division by zero returned NA; it now gives Inf, -Inf
+    or NaN as in R (this also affects scale/zscore of constant vectors).
+    Fixed: seq() without a length now counts in unit steps like R instead of
+    stretching the step to reach the end; seq(:from(x)) is 1..x; seq() with
+    only :by and a length now returns that many values.
+    Fixed: RNGs created without a seed within the same second produced
+    identical streams.
+    Fixed: RNGs with user callbacks were never freed (memory leak).
+    Fixed: dot() on an in-place vector overwrote that vector.
+    Fixed: dunif(NaN) on an interval wider than the double range.
+    Added RakuDoc documentation, regression tests, README examples and
+    per-platform CI workflows with badges.
+
 0.8  2026-12-09
     Initial Raku NativeCall counterpart to the Perl Math::Rmath API.
     Pinned R 4.6.2 Mathlib; GCC/CMake/Ninja shared-library resource builds.

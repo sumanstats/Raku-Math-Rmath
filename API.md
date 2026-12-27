@@ -1,6 +1,6 @@
 # Math::Rmath Raku — API
 
-**Author:** Dr Suman Khanal · **Version:** 0.8
+**Author:** Dr Suman Khanal · **Version:** 0.81
 
 ## Calling conventions
 
@@ -203,6 +203,9 @@ variants. `required` has no default; mode s is a special/numeric function.
 | `mv(*@items)`, `MathVector.from(...)` | Concatenate/copy numeric inputs |
 | `MathVector.zeros(n)` | Valid numeric zeroes |
 | `seq(from,to,:length(n))` | Include endpoints; `length_out` aliases length |
+| `seq(from,to)`, `seq(to)` | Unit steps from `from` (default 1); may stop before `to`, as in R |
+| `seq(:from(x))` | 1 to x, as in R |
+| `seq(:by(step),:length(n))` | n values starting at 1 |
 | `seq(from,to,:by(step))` | Finite nonzero directional step; mutually exclusive with length |
 | `$v.length`, `$v.at(i)` | Integer length, ordinary scalar/NA |
 | `$v.to_scalar` | Exactly one element, otherwise error |

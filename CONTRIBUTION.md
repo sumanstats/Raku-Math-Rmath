@@ -20,7 +20,8 @@ R 4.6.2 Mathlib C sources and a thin language-neutral C ABI bridge.
 ├── DESIGN.md                     # Architecture, memory ownership, ABI & numerical policy
 ├── CONTRIBUTION.md               # This file: layout, contribution workflow & release checklist
 ├── VERIFICATION.md               # Verification notes and R 4.6.2 conformance details
-├── .github/workflows/raku.yml    # GitHub Actions CI for Ubuntu, macOS, and Windows (UCRT64)
+├── .github/workflows/raku.yml    # Shared build-and-test steps
+├── .github/workflows/{linux,macos,windows}.yml  # Per-platform CI entry points (badges)
 ├── lib/Math/
 │   ├── Rmath.rakumod             # Public Raku API: MathVector, RNG, Dist, roles, operators,
 │   │                             #   distributions, special functions, summaries, correlations,
@@ -62,7 +63,9 @@ R 4.6.2 Mathlib C sources and a thin language-neutral C ABI bridge.
     │                             #   R-style seq, C-boundary NULL safety, 10k stack safety
     ├── 08-public-api-examples.rakutest # Executes every ```raku block in README/USAGE/API &
     │                             #   verifies 100% public-function example coverage
-    └── 09-r-4.6.2-conformance.rakutest # 86+ exact R 4.6.2 reference checks + live RMATH_RSCRIPT
+    ├── 09-r-4.6.2-conformance.rakutest # 86+ exact R 4.6.2 reference checks + live RMATH_RSCRIPT
+    ├── 10-adversarial-invariants.rakutest # Numerical invariants, state and C ABI abuse
+    └── 11-regressions.rakutest   # One test per fixed defect
 ```
 
 ## 2. How to contribute
@@ -86,6 +89,13 @@ raku -Ilib examples/EXAMPLES.raku
 Delete `build/` and rerun `raku tools/build.raku` whenever you change CMake
 options, compiler flags, or C headers. Never enable `-ffast-math` or globally
 suppress compiler warnings.
+
+### Source documentation
+
+Every declaration has a RakuDoc `#|` comment, and each `.rakumod` file has a
+`=begin pod` overview. Keep them current. `tools/sync-perl-reference.pl` also
+copies `native/uniform.h` from the Perl monorepo: carry the NaN check in
+`mv_dunif` upstream before running it.
 
 ### Contribution guidelines by area
 
@@ -123,7 +133,7 @@ suppress compiler warnings.
 Follow these steps in order before publishing a new release to the Raku
 ecosystem (`zef:sumankhanal` via `fez`):
 
-1. **Bump the version consistently across all files** (use decimal versions such as `0.8`, `0.81`, `0.9`):
+1. **Bump the version consistently across all files** (versions must increase as Raku compares them, part by part: after `0.81` use `0.82` or `0.90`, since `0.9` sorts lower than `0.81`):
    - `META6.json` (`"version"`, confirm `"auth": "zef:sumankhanal"`, `"authors": ["Dr Suman Khanal"]`, and `"source-url": "https://github.com/sumanstats/Raku-Math-Rmath"`)
    - `lib/Math/Rmath.rakumod` (`our constant VERSION = '...';`)
    - `CMakeLists.txt` (`project(MathRmathRaku VERSION ... LANGUAGES C)`)
@@ -136,7 +146,7 @@ ecosystem (`zef:sumankhanal` via `fez`):
    ```
    If it reports drift, run `raku tools/update-usage.raku` and review `git diff USAGE.md`.
 
-3. **Clean-rebuild the native library and run all 9 test suites:**
+3. **Clean-rebuild the native library and run all test suites:**
    ```sh
    rm -rf build
    raku tools/build.raku
@@ -147,7 +157,7 @@ ecosystem (`zef:sumankhanal` via `fez`):
    ```sh
    RMATH_RSCRIPT=/path/to/R-4.6.2/bin/Rscript raku tools/test.raku
    ```
-   Confirm every test file (`01` through `09`, including all `README.md`, `USAGE.md`, and `API.md` example blocks and 100% public-function coverage) passes with zero failures.
+   Confirm every test file (`01` through `11`, including all `README.md`, `USAGE.md`, and `API.md` example blocks and 100% public-function coverage) passes with zero failures.
 
 4. **Check formatting, hygiene, and Git status:**
    ```sh
@@ -158,13 +168,13 @@ ecosystem (`zef:sumankhanal` via `fez`):
 
 5. **Push to GitHub and verify all 3 OSes in GitHub Actions:**
    - Push your branch/commit to `https://github.com/sumanstats/Raku-Math-Rmath`.
-   - Wait for `.github/workflows/raku.yml` to pass on **ubuntu-latest**, **macos-latest**, and **windows-latest** (each job builds from source, runs all 9 test suites, checks `USAGE.md`, runs `EXAMPLES.raku`, and runs an isolated `zef install .`).
+   - Wait for the Linux, macOS and Windows workflows to pass on **ubuntu-latest**, **macos-latest**, and **windows-latest** (each job builds from source, runs all test suites, checks `USAGE.md`, runs `EXAMPLES.raku`, and runs an isolated `zef install .`).
 
 6. **Test an isolated `zef` install from a clean source copy (without prebuilt binaries):**
    ```sh
    rm -rf build .precomp resources/libraries/librmath-raku.* resources/libraries/rmath-raku.*
    zef --install-to="inst#$PWD/build/release-check" install .
-   raku -I"inst#$PWD/build/release-check" -e 'use Math::Rmath:ver<0.8>:auth<zef:sumankhanal>; say Math::Rmath::VERSION'
+   raku -I"inst#$PWD/build/release-check" -e 'use Math::Rmath:ver<0.81>:auth<zef:sumankhanal>; say Math::Rmath::VERSION'
    rm -rf build .precomp resources/libraries/librmath-raku.* resources/libraries/rmath-raku.*
    ```
 
@@ -177,7 +187,7 @@ ecosystem (`zef:sumankhanal` via `fez`):
 
 8. **Tag the release in Git:**
    ```sh
-   git tag -a v0.8 -m "Release Math::Rmath 0.8"
-   git push origin v0.8
+   git tag -a v0.81 -m "Release Math::Rmath 0.81"
+   git push origin v0.81
    ```
    After a few minutes, verify the live ecosystem install in a fresh directory with `zef install Math::Rmath`.

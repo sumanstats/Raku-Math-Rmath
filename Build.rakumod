@@ -1,7 +1,17 @@
 use v6.d;
 # Author: Dr Suman Khanal
+=begin pod
+=TITLE Build
+=SUBTITLE zef build hook
+
+Compiles the C bridge and the vendored R sources into C<resources/libraries/> with CMake and Ninja.
+Set the C<CC> environment variable to choose a compiler (default C<gcc>).
+=end pod
+
+#| Build hook used by zef and by C<tools/build.raku>.
 unit class Build;
 
+#| Configure and compile the native library under C<$workdir>. Dies if a command fails.
 method build($workdir) {
     my $root = $workdir.IO.absolute.IO;
     my $compiler = %*ENV<CC> // 'gcc';

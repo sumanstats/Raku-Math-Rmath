@@ -9,6 +9,7 @@ static int mv_wide_uniform(double a, double b) {
 }
 static double mv_dunif(double x, double a, double b, int log_p) {
     if (!mv_wide_uniform(a,b)) return dunif(x,a,b,log_p);
+    if (isnan(x)) return x;
     if (x < a || x > b) return log_p ? -INFINITY : 0.0;
     double half_width = b/2-a/2;
     return log_p ? -log(half_width)-0.693147180559945309417232121458 :

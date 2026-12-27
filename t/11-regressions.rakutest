@@ -1,0 +1,58 @@
+use v6.d;
+# Regression tests for defects fixed in 0.81. Author: Dr Suman Khanal
+use Test;
+use lib $?FILE.IO.parent.parent.add('lib').Str;
+use Math::Rmath;
+
+subtest 'division follows IEEE/R rules' => {
+    my @q = (mv(1, -1, 0) / 0).to_list;
+    is @q[0], Inf, '1/0';
+    is @q[1], -Inf, '-1/0';
+    ok @q[2].isNaN, '0/0';
+    is (1 / mv(0, 2)).to_list, (Inf, 0.5e0), 'scalar / vector';
+    is (mv(1) / -0e0).to_scalar, -Inf, 'signed zero';
+    ok (mv(1) / NA).to_scalar.Str eq 'NA', 'NA still propagates';
+    ok mv(2, 2, 2).zscore.to_list.all.isNaN, 'constant zscore is NaN';
+};
+
+subtest 'seq matches R' => {
+    is seq(2.5).to_list, (1e0, 2e0), 'seq(2.5)';
+    is seq(1.5, 4).to_list, (1.5e0, 2.5e0, 3.5e0), 'seq(1.5, 4)';
+    is seq(4, 1.5).to_list, (4e0, 3e0, 2e0), 'descending';
+    is seq(:from(5)).to_list, (1e0, 2e0, 3e0, 4e0, 5e0), 'lone :from';
+    is seq(:by(2), :length_out(3)).to_list, (1e0, 3e0, 5e0), ':by with a length';
+};
+
+subtest 'unseeded RNGs are distinct' => {
+    my @first = (^50).map({ runif(3, :rng(RNG.new)).to_list.join(' ') });
+    is @first.unique.elems, 50, '50 generators, 50 streams';
+};
+
+subtest 'dot leaves an in-place vector unchanged' => {
+    my $v = mv(1, 2, 3).inplace;
+    is $v.dot(2).to_scalar, 12e0, 'result';
+    is $v.to_list, (1e0, 2e0, 3e0), 'receiver';
+};
+
+subtest 'callback RNGs call their own callbacks' => {
+    my $a = RNG.new(:kind<user-supplied>, :uniform({ 0.25e0 }));
+    my $b = RNG.new(:kind<user-supplied>, :uniform({ 0.75e0 }));
+    is runif(1, :rng($a)).to_scalar, 0.25e0, 'first';
+    is runif(1, :rng($b)).to_scalar, 0.75e0, 'second';
+    is runif(1, :rng($a.copy)).to_scalar, 0.25e0, 'copy';
+    my @got = await (^8).map(-> $i {
+        start { runif(100, :rng($i %% 2 ?? $a !! $b)).to_list.unique.List }
+    });
+    is-deeply @got.map(*.join).List, (|('0.25', '0.75') xx 4).List, 'threads';
+    my $n = RNG.new(:seed(1), :normal_kind<user-supplied>, :normal({ 1.5e0 }));
+    is rnorm(1, :rng($n)).to_scalar, 1.5e0, 'user normal';
+    $n = RNG.new(:seed(1));
+    $n.normal_kind('user-supplied', :normal({ -2e0 }));
+    is rnorm(1, :rng($n)).to_scalar, -2e0, 'installed later';
+};
+
+subtest 'wide dunif propagates NaN' => {
+    ok dunif(NaN, :min(-1.5e308), :max(1.5e308)).to_scalar.isNaN, 'NaN in, NaN out';
+};
+
+done-testing;

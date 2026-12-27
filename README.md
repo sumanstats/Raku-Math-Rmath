@@ -1,6 +1,10 @@
 # Math::Rmath for Raku
 
-**Author:** Dr Suman Khanal · **Version:** 0.8 · **Auth:** `zef:sumankhanal` · **Mathlib:** R 4.6.2 · **Binding:** NativeCall · **Repository:** <https://github.com/sumanstats/Raku-Math-Rmath>
+[![Linux](https://github.com/sumanstats/Raku-Math-Rmath/actions/workflows/linux.yml/badge.svg)](https://github.com/sumanstats/Raku-Math-Rmath/actions/workflows/linux.yml)
+[![macOS](https://github.com/sumanstats/Raku-Math-Rmath/actions/workflows/macos.yml/badge.svg)](https://github.com/sumanstats/Raku-Math-Rmath/actions/workflows/macos.yml)
+[![Windows](https://github.com/sumanstats/Raku-Math-Rmath/actions/workflows/windows.yml/badge.svg)](https://github.com/sumanstats/Raku-Math-Rmath/actions/workflows/windows.yml)
+
+**Author:** Dr Suman Khanal · **Version:** 0.81 · **Auth:** `zef:sumankhanal` · **Mathlib:** R 4.6.2 · **Binding:** NativeCall · **Repository:** <https://github.com/sumanstats/Raku-Math-Rmath>
 
 `Math::Rmath` brings R 4.6.2's standalone C Mathlib, native binary64 vectors,
 R-compatible random number streams, statistical summaries, correlations, and
@@ -149,6 +153,85 @@ react {
 }
 ```
 
+### 8. Hypothesis tests and confidence intervals
+
+```raku
+use Math::Rmath;
+
+# One-sample t test of H0: mean == 5
+my $x = mv(5.1, 4.9, 6.2, 5.8, 5.5, 5.0, 5.7);
+my $n = $x.length;
+my $se = $x.sd.to_scalar / $n.sqrt;
+my $t = ($x.mean.to_scalar - 5) / $se;
+say 't = ', $t, ', p = ', 2 * pt(-$t.abs, :df($n - 1)).to_scalar;
+
+# 95% confidence interval for the mean
+say $x.mean + qt([0.025, 0.975], :df($n - 1)) * $se;
+
+# Chi-squared goodness of fit
+my $observed = mv(18, 22, 30, 30);
+my $expected = mv(25, 25, 25, 25);
+my $statistic = (($observed - $expected) ** 2 / $expected).sum;
+say pchisq($statistic, :df(3), :!lower_tail);
+```
+
+### 9. Sample size and discrete probabilities
+
+```raku
+use Math::Rmath;
+
+# Per-group n for a two-sample comparison: effect 0.5 SD, 80% power
+my $z = qnorm(0.975).to_scalar + qnorm(0.80).to_scalar;
+say ceiling(2 * ($z / 0.5) ** 2);                  # 63
+
+# P(at most 2 defects in 50) and the 99th percentile of arrivals
+say pbinom(2, :size(50), :prob(0.02));
+say qpois(0.99, :lambda(4));
+
+# Probability of exactly k aces in a five-card hand
+say dhyper(mv(0, 1, 2, 3, 4), :m(4), :n(48), :k(5));
+```
+
+### 10. Bootstrap a confidence interval
+
+```raku
+use Math::Rmath;
+
+set_seed(2026);
+my $data = mv(12, 15, 9, 21, 14, 18, 11, 16, 13, 17);
+my @means = (^200).map({
+    my $index = floor(runif($data.length, :max($data.length)));
+    $data.slice($index).mean.to_scalar
+});
+say quantile(@means, [0.025, 0.975]);
+```
+
+### 11. Missing values, division and sequences
+
+```raku
+use Math::Rmath;
+
+say mv(1, -1, 0) / 0;                 # Inf, -Inf, NaN (IEEE rules, as in R)
+say mv(1, NA, 3) / 0;                 # Inf, NA, Inf
+say mv(1, NA, 3).mean;                # NA
+say mv(1, NA, 3).mean(:na_rm);        # 2
+say seq(1.5, 4);                      # 1.5, 2.5, 3.5
+say seq(:from(2), :by(3), :length_out(4));   # 2, 5, 8, 11
+```
+
+### 12. Exploring a sample
+
+```raku
+use Math::Rmath;
+
+set_seed(7);
+my $sample = rlnorm(500, :meanlog(0), :sdlog(0.5));
+say $sample.summary;
+say $sample.fivenum;
+say cv($sample, :percent);
+say $sample.zscore.where($sample.zscore > 3).length, ' outliers';
+```
+
 ## Build and install
 
 Install Rakudo on MoarVM, GCC, CMake 3.20+, and Ninja, with all four on `PATH`.
@@ -190,6 +273,10 @@ Neither Perl, XS, R, nor a system `libRmath` is required to build, install, or
 use this module.
 
 ## Documentation
+
+Every module, class, method and function carries RakuDoc. Read it with
+`raku -Ilib --doc lib/Math/Rmath.rakumod` (after building), or from code with
+`&dnorm.WHY`.
 
 * [USAGE.md](USAGE.md): complete end-user tutorial and argument/default tables for all 156 public functions.
 * [API.md](API.md): formal API contracts, classes, roles, operators, and generated Mathlib catalog.

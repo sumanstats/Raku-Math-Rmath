@@ -307,7 +307,7 @@ interface.
 | `$v.norm(p?)` | None | Positional `p=2` (`1`, `2`, `Inf`, or any positive real) |
 | `$v.cumsum`, `$v.cumprod` | None | `na_rm=False`; cumulative sum/product |
 | `$v.diff` | None | `lag=1`; lagged differences `x[i] - x[i - lag]` |
-| `$v.scale`, `$v.zscore` | None | `.scale(:center=True, :scale=True, :na_rm=False)`; `.zscore(:na_rm=False)` standardizes |
+| `$v.scale`, `$v.zscore` | None | `.scale(:center=True, :scale=True, :na_rm=False)`; `.zscore(:na_rm=False)` standardizes. Unlike R, `:!center` still divides by the standard deviation |
 | `$v.cov(other)`, `$v.cor(other)` | Positional `other` | `na_rm=False`; `.cor` also accepts `method='pearson'` and `c=9` |
 | `$v.pearson_correlation_coef(other)`, `$v.spearman_correlation_coef(other)`, `$v.kendall_correlation_coef(other)`, `$v.bi_correlation_coef(other)` | Positional `other` | `na_rm=False`; `.bi_correlation_coef` also accepts `c=9` |
 | `$v.summary` | None | `na_rm=False`; returns Hash with `n`, `na_count`, `min`, `q1`, `median`, `mean`, `q3`, `max`, `sd` |
@@ -363,7 +363,7 @@ These controls return the values described below, not numerical MathVectors.
 
 | Function / constructor | Mandatory arguments | Optional arguments and defaults |
 | --- | --- | --- |
-| `RNG.new(...)` | None for built-in algorithms | Named `kind='Mersenne-Twister'`, `normal_kind='Inversion'`; `seed` omitted generates a time/PID-derived seed; optional callbacks `uniform`, `normal`, `init` absent |
+| `RNG.new(...)` | None for built-in algorithms | Named `kind='Mersenne-Twister'`, `normal_kind='Inversion'`; `seed` omitted generates a seed from the time, process id and a per-process counter; optional callbacks `uniform`, `normal`, `init` absent |
 | `set_seed(seed)` | Positional integer seed | None; reseeds resolved stream and returns its RNG |
 | `RNGkind(kind?,normal?)` | None | Omitted kind/normal leaves that selection unchanged; named `normal_kind` aliases positional `normal`, do not supply both; `sample_kind='Rejection'` only; returns uniform kind name |
 | `Random_seed(state?)` | None for getter | Positional signed-word Array for setter; omitted reads resolved stream; setter infers/replaces uniform kind and returns state |
@@ -406,6 +406,8 @@ use an explicit RNG object. Its uniform-kind setter consumes an old-stream
 uniform to initialize the replacement; it is not an alias for reseeding.
 The constructor's `handle` argument and RNG `.protected(&work)` / `.draw(&work)`
 methods are internal native-bridge hooks, not supported user extension points.
+A callback must not wait on another thread that uses this module (for example `.finish` or `await`): the native lock is held while it runs, so both would wait forever.
+`parallel-simulate` and `async-simulate` do not advance a supplied `:rng`, so a second call with the same generator repeats the same streams.
 Do not pass raw handles or use them to bypass callback/error/locking safeguards.
 
 ## Idiomatic Raku data-science features

@@ -1,15 +1,15 @@
 name: Raku NativeCall
+# Reusable steps; linux.yml, macos.yml and windows.yml call this so that each
+# platform has its own status badge.
 on:
-  push:
-  pull_request:
-  workflow_dispatch:
+  workflow_call:
+    inputs:
+      os:
+        required: true
+        type: string
 jobs:
   native:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ inputs.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: Raku/setup-raku@v1

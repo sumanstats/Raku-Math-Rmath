@@ -1,66 +1,152 @@
 use v6.d;
 # Author: Dr Suman Khanal
 use NativeCall;
+use nqp;
 use Math::Rmath::Native;
 use Math::Rmath::Registry;
 unit module Math::Rmath;
 
-our constant VERSION = '0.8';
+=begin pod
+=TITLE Math::Rmath
+=SUBTITLE R's standalone Mathlib for Raku, through NativeCall
+
+=begin SYNOPSIS
+=begin code :lang<raku>
+use Math::Rmath;
+
+set_seed(123);
+my $x = rnorm(5, :mean(2), :sd(0.5));   # same numbers as R
+say $x.mean;                            # reductions return vectors
+say $x.pnorm(:mean(2), :sd(0.5));       # methods call the same functions
+say qbinom(0.5, :size(10), :prob(0.3));
+=end code
+=end SYNOPSIS
+
+=head1 Concepts
+
+=defn MathVector
+The vector type returned by every numerical function. It stores doubles and a validity bitmap, so that NA and NaN stay distinct.
+
+=defn Recycling
+Shorter inputs repeat to the length of the longest; the longer length must be an exact multiple of the shorter.
+
+=defn Distribution prefixes
+d density, p cumulative probability, q quantile, r random draws.
+
+=defn RNG
+An owned random stream. Functions use :rng, else $*RMATH-RNG, else a process default.
+
+=head1 Contributor guide
+
+=head2 Layers
+
+=item C<lib/Math/Rmath.rakumod>: the public API (this file)
+=item C<lib/Math/Rmath/Native.rakumod>: C signatures of the bridge
+=item C<lib/Math/Rmath/Registry.rakumod>: one metadata record per native operation
+=item C<native/bridge.c>: locking, RNG state, vector loops, reductions, ordering
+=item C<vendor/R>: unmodified R sources
+
+=head2 The path of a call
+
+=item1 A generated wrapper such as C<dnorm> passes its registry index to C<invoke>.
+=item1 C<invoke> validates and recycles the inputs into a flat argument matrix.
+=item1 C<rkm_eval> takes the native lock and calls the R kernel once per row.
+=item1 The results are copied into a new MathVector (or the C<:out> target).
+
+=head2 Rules that keep the module safe
+
+=item Never let a Raku exception unwind through C. Store it and rethrow afterwards.
+=item Never pass a new closure to C as a callback: MoarVM keeps it forever.
+=item Only C<rkm_rng_free> frees an RNG handle, and only its owner calls it.
+=item Never divide two Nums with C</> where zero is a legal divisor: Raku returns a Failure that would silently become NA.
+=item Pass large lists to C<mv> as one argument, never slipped, to keep the call stack small.
+
+=head2 Adding a function
+
+Sections between C<BEGIN GENERATED> and C<END GENERATED> are written by C<tools/sync-perl-reference.pl>, which keeps the documentation attached to them.
+A new native operation needs a registry record, a dispatch case, a wrapper with a C<#|> comment, and entries in C<USAGE.md> and C<API.md>.
+Then run C<raku tools/build.raku> and C<raku tools/test.raku>. See C<CONTRIBUTION.md> for the full checklist.
+
+=end pod
+
+#| Distribution version. Keep equal to META6.json and CMakeLists.txt.
+our constant VERSION = '0.81';
+#| Base exception for every error this module raises deliberately: bad arguments, bad lengths, unknown names and native failures. Read C<.message>.
 our class X::Rmath::InvalidArgument is Exception is export {
     has Str $.message;
 }
+#| A numeric argument lies outside the mathematical domain, for example a negative standard deviation or a probability above one.
 our class X::Rmath::Domain is X::Rmath::InvalidArgument is export { }
+#| The request is well formed but not offered, for example stream jumps on a non-CMRG generator.
 our class X::Rmath::Unsupported is X::Rmath::InvalidArgument is export { }
+#| Throw X::Rmath::InvalidArgument with C<$message>.
 sub invalid(Str $message) { X::Rmath::InvalidArgument.new(:$message).throw }
+#| Throw X::Rmath::Domain with C<$message>.
 sub domain(Str $message) { X::Rmath::Domain.new(:$message).throw }
+#| Throw X::Rmath::Unsupported with C<$message>.
 sub unsupported(Str $message) { X::Rmath::Unsupported.new(:$message).throw }
 INIT { invalid('Incompatible Math::Rmath native ABI; rebuild the resource library')
     unless rkm_abi_version()==1 }
+#| The type of R's missing value. Its single instance is C<NA>. NA differs from C<NaN>: NA means "not observed" and is stored in a validity bitmap, while NaN is an ordinary double.
 class Missing { method Str { 'NA' }; method gist { 'NA' } }
+#| R's missing value. Undefined Raku values also import as NA.
 our constant NA is export = Missing.new;
+#| R-style alias of C<True>.
 our constant true is export = True;
+#| R-style alias of C<False>.
 our constant false is export = False;
 our $*RMATH-RNG is export;
 my $*IN-RMATH = False;
+#| Refuse to re-enter Mathlib from inside an RNG callback. The native lock is not reentrant, so re-entry would corrupt shared state.
 sub guard() { invalid('Reentrant math/RNG operations inside RNG callbacks are unsupported') if $*IN-RMATH }
+#| Coerce one input to a C<Num> or C<NA>. Undefined values become NA; numeric strings are parsed; anything else is rejected.
 sub number($x) {
     return NA if !$x.defined || $x ~~ Missing;
     my $n = $x ~~ Str ?? val($x) !! $x;
     invalid("Expected a numeric value, got {$x.^name}") unless $n ~~ Real;
     $n.Num
 }
+#| Validate a length or draw count: a finite, nonnegative integer no larger than 2**53-1.
 sub count($x) {
     my $n = number($x);
     invalid('Count must be a finite nonnegative integer') if $n ~~ Missing ||
         $n.isNaN || $n.abs == Inf || $n < 0 || $n > 9007199254740991 || $n != $n.Int;
     $n.Int
 }
+#| Validate a logical option (True, False, 0 or 1) and return it as C<Bool>. C<$name> appears in the error.
 sub flag($x,$name) {
     invalid("$name must be True/False or 0/1") unless $x ~~ Real && ($x == 0 || $x == 1);
     $x.Bool
 }
+#| Reject any named option that is not listed in C<$names>, so that typing errors never pass silently.
 sub allowed(%o,$names) {
     my @names=$names ~~ Positional ?? $names.List !! ($names,);
     for %o.keys -> $key { invalid("Unknown option '$key'") unless $key eq any(@names) }
 }
+#| Return a zero-filled C<CArray> of type C<T> holding at least one element (native code must never receive an unallocated array). MoarVM owns and frees the memory.
 sub allocated(::T,$n) {
     my $array=CArray[T].new;
     $array[($n max 1)-1]=0;
     $array
 }
 
+#| Shared backing memory of a vector: binary64 data plus a validity bitmap (bit set means "not NA"). Views returned by C<slice> and C<chunk> point at the same Storage.
 class Storage {
     has CArray[num64] $.data;
     has CArray[uint8] $.validity;
 }
+#| Transfers ownership of a native RNG handle into the RNG constructor. Whoever holds the pointer last frees it, exactly once.
 class OwnedRNGHandle {
     has Pointer $!pointer;
+    #| Store the pointer to be owned.
     submethod BUILD(:$!pointer!) { }
+    #| Give up ownership: return the pointer and forget it.
     method take(--> Pointer) {
         my $p = $!pointer;
         $!pointer = Pointer;
         $p
     }
+    #| Free the native handle if ownership was never taken.
     submethod DESTROY() {
         if $!pointer.defined && $!pointer {
             my $p = $!pointer;
@@ -69,35 +155,63 @@ class OwnedRNGHandle {
         }
     }
 }
+#| Interface of a numeric vector with missing values. Implemented by MathVector.
 our role VectorLike is export {
+    #| Number of elements.
     method length(--> Int) { ... }
+    #| Element at a zero-based index.
     method at($index) { ... }
+    #| All elements as a List.
     method to_list() { ... }
+    #| Sum.
     method sum(*%o) { ... }
+    #| Arithmetic mean.
     method mean(*%o) { ... }
+    #| Sample variance.
     method var(*%o) { ... }
+    #| Sample standard deviation.
     method sd(*%o) { ... }
+    #| Sample quantiles.
     method quantile($probs?, *%o) { ... }
+    #| Borrowed native buffer description.
     method as_native() { ... }
 }
+#| Interface of a random number stream. Implemented by RNG.
 our role RandomSource is export {
+    #| Name of the uniform generator.
     method kind() { ... }
+    #| Get or set the normal-variate algorithm.
     method normal_kind($name?, :&normal) { ... }
+    #| Reseed the stream.
     method set_seed($seed) { ... }
+    #| Get or set the integer state.
     method state($state?) { ... }
+    #| Independent copy of the stream.
     method copy() { ... }
+    #| Whether a feature is available.
     method supports($feature) { ... }
+    #| Save or restore the full stream position.
     method checkpoint($checkpoint?) { ... }
+    #| Run native work against this stream under its lock.
     method draw(&work) { ... }
 }
+#| Interface of a distribution with fixed parameters: density, probability, quantile and random draws.
 our role ProbabilityDistribution is export {
+    #| Family name such as C<norm>.
     method family() { ... }
+    #| Parameters fixed at construction.
     method params() { ... }
+    #| Density or probability mass at C<$x>. Accepts C<:log>.
     method d($x, *%o) { ... }
+    #| Cumulative probability at C<$q>. Accepts C<:lower_tail> and C<:log_p>.
     method p($q, *%o) { ... }
+    #| Quantile for probability C<$p>. Accepts C<:lower_tail> and C<:log_p>.
     method q($p, *%o) { ... }
+    #| C<$n> random draws. Accepts C<:rng>.
     method r($n, *%o) { ... }
+    #| C<$n> random draws (one by default). Same as C<r>.
     method sample($n = 1, *%o) { self.r($n, |%o) }
+    #| Infinite lazy Seq of draws, fetched C<$batch> at a time from C<$rng> (or the resolved default stream).
     method lazy-sample(:$rng, :$batch = 1024) {
         my $b = count($batch);
         invalid('Lazy batch size must be positive') unless $b > 0;
@@ -108,36 +222,58 @@ our role ProbabilityDistribution is export {
         }
     }
 }
+#| Iterator that lets a MathVector work in C<for> loops and other iterable contexts.
 my class MathVectorIterator does Iterator {
     has $!vec;
     has Int $!pos = 0;
+    #| Remember the vector being iterated.
     submethod BUILD(:$!vec!) { }
+    #| Next element, or C<IterationEnd>.
     method pull-one() {
         return IterationEnd if $!pos >= $!vec.length;
         $!vec.at($!pos++)
     }
+}
+#|{
+The numeric vector every function returns: binary64 values with R-style NA, zero-based indexing and element-wise arithmetic with exact recycling (the longer length must be a multiple of the shorter).
+It does C<Positional> and C<Iterable>. Its truth value is deliberately an error.
+Contributor note: build vectors with C<mv>; the raw constructor is internal.
 }
 our class MathVector does VectorLike does Positional does Iterable is export {
     has Storage $!storage;
     has Int $!offset=0;
     has Int $.length;
     has Bool $!inplace=False;
+    #| Internal constructor over existing storage; C<$offset> makes a view.
     submethod BUILD(:$storage!, :$!length!, :$offset=0) { $!storage=$storage; $!offset=$offset }
+    #| Number of elements (Raku protocol; same as C<length>).
     method elems(--> Int) { $!length }
+    #| Last index, C<length - 1>.
     method end(--> Int) { $!length - 1 }
+    #| Implements C<$v[$i]>.
     method AT-POS(Int $index) { self.at($index) }
+    #| Implements C<$v[$i]:exists> for nonnegative indexes.
     method EXISTS-POS(Int $index) { 0 <= $index < $!length }
+    #| Implements the Iterable role.
     method iterator() { MathVectorIterator.new(vec => self) }
+    #| Elements as a List.
     method list() { self.to_list }
+    #| Elements as a lazy Seq.
     method Seq() { Seq.new(self.iterator) }
+    #| Elements flattened into the surrounding list.
     method Slip() { self.to_list.Slip }
+    #| Build a vector from any mix of values and collections; same as C<mv>.
     method from(*@items) { mv(@items) }
+    #| Vector of C<$n> zeros.
     method zeros($n) { mv((0 xx count($n))) }
+    #| Independent copy with its own storage and the in-place flag cleared.
     method copy() { mv(self.to_list) }
+    #| Element at a zero-based index. Negative numbers and C<*-1> count from the end. Returns C<NA> for missing values and throws when out of range.
     method at($index) {
         my $i=self!index($index)+$!offset;
         ($!storage.validity[$i div 8] +& (1 +< ($i % 8))) ?? $!storage.data[$i] !! NA
     }
+    #| Resolve and bounds-check one index.
     method !index($index) {
         my $resolved = $index ~~ WhateverCode ?? $index($!length) !! $index;
         my $x=number($resolved);
@@ -146,6 +282,7 @@ our class MathVector does VectorLike does Positional does Iterable is export {
         invalid("Index $index out of bounds for length $!length") if $i < 0 || $i >= $!length;
         $i
     }
+    #| Write one element and its validity bit, honouring the view offset.
     method !write(Int $index,$value) {
         my $i=$!offset+$index;
         my $mask=1 +< ($i % 8);
@@ -153,25 +290,36 @@ our class MathVector does VectorLike does Positional does Iterable is export {
         $!storage.validity[$i div 8]=$value ~~ Missing ?? ($byte +& (255 +^ $mask)) !! ($byte +| $mask);
         $!storage.data[$i]=$value ~~ Missing ?? 0e0 !! $value.Num;
     }
+    #| All elements as a List of Num and NA.
     method to_list() { (^$!length).map({self.at($_)}).List }
+    #| All elements as a new Array.
     method to_arrayref() { self.to_list.Array }
+    #| The single element of a length-one vector; throws otherwise.
     method to_scalar() {
         invalid('to_scalar requires exactly one element') unless $!length==1;
         self.at(0)
     }
+    #| Numeric coercion of a length-one vector; NA becomes NaN.
     method Numeric() {
         my $v=self.to_scalar;
         $v ~~ Missing ?? NaN !! $v
     }
+    #| Always throws: the truth of a whole vector is ambiguous.
     method Bool() { invalid('Whole-vector truth is ambiguous; use an explicit reduction or at()') }
+    #| Short form showing at most twelve elements.
     method gist() {
         'MathVector(' ~ (^($!length min 12)).map({self.at($_).Str}).join(', ') ~
             ($!length > 12 ?? ', ...' !! '') ~ ')'
     }
+    #| Same as C<gist>.
     method Str() { self.gist }
+    #| Mark the vector so that element-wise operations and d/p/q functions applied to it overwrite it. Returns self.
     method inplace() { $!inplace=True; self }
+    #| Clear the in-place mark. Returns self.
     method not_inplace() { $!inplace=False; self }
+    #| Whether the vector is marked in-place.
     method is-inplace() { $!inplace }
+    #| Hash describing the underlying buffers (pointers, length, bit offset). The pointers are borrowed: they stay valid only while the returned C<owner> is alive.
     method as_native() {
         {
             abi_version=>1,dtype=>'double',length=>$!length,
@@ -180,6 +328,7 @@ our class MathVector does VectorLike does Positional does Iterable is export {
             validity_bit_offset=>$!offset%8,owner=>self
         }
     }
+    #| Expand index specifications (numbers, Ranges, "start:end:step" strings, collections) into a flat list of positions.
     method !indices(@indices) {
         my @result;
         for @indices -> $entry {
@@ -212,6 +361,7 @@ our class MathVector does VectorLike does Positional does Iterable is export {
         }
         @result
     }
+    #| Select elements. A single contiguous Range or string returns a view that shares storage with the original; anything else returns a copy.
     method slice(**@indices) {
         my @i=self!indices(@indices);
         if @indices.elems==1 && (@indices[0] ~~ Str || @indices[0] ~~ Range) && @i.elems &&
@@ -220,6 +370,7 @@ our class MathVector does VectorLike does Positional does Iterable is export {
         }
         mv(@i.map({self.at($_)}))
     }
+    #| Assign C<$values>, recycled exactly, at C<$indices>. Writes are visible through shared views. Returns self.
     method set(:$indices!, :$values!) {
         my @index=self!indices([$indices]);
         my @value=vector($values).to_list;
@@ -227,11 +378,15 @@ our class MathVector does VectorLike does Positional does Iterable is export {
         for @index.kv -> $j,$i { self!write($i,@value[$j % @value.elems]) }
         self
     }
+    #| Mask with 1 where an element is NA or NaN.
     method is_na() { mv(self.to_list.map({$_ ~~ Missing || $_.isNaN ?? 1 !! 0})) }
+    #| Mask with 1 where an element is NaN (NA excluded).
     method is_nan() { mv(self.to_list.map({$_ !~~ Missing && $_.isNaN ?? 1 !! 0})) }
+    #| Logical negation: 1 for zero, 0 for nonzero, NA for NA or NaN.
     method not() {
         mv(self.to_list.map(-> $x { $x ~~ Missing || $x.isNaN ?? NA !! ($x ?? 0 !! 1) }))
     }
+    #| Keep the elements whose mask entry is true. The mask is recycled; an NA or NaN entry yields NA.
     method where($condition) {
         my $mask=vector($condition);
         invalid('Mask must recycle exactly') if $!length && (!$mask.length || $!length % $mask.length);
@@ -243,24 +398,31 @@ our class MathVector does VectorLike does Positional does Iterable is export {
         }
         mv(@out)
     }
+    #| Keep the elements for which C<&predicate> returns true. A two-argument predicate also receives the index.
     method select(&predicate) {
         my $two = &predicate.count >= 2;
         mv(self.to_list.kv.map(-> $i,$x { ($two ?? predicate($x,$i) !! predicate($x)) ?? $x !! Slip.new }))
     }
+    #| Apply C<&transform> to each element (optionally with its index) and collect the results.
     method select_map(&transform) {
         my $two = &transform.count >= 2;
         mv(self.to_list.kv.map(-> $i,$x { $two ?? transform($x,$i) !! transform($x) }))
     }
+    #| Remove NA and NaN.
     method drop_na() {
         mv(self.to_list.grep({$_ !~~ Missing && !$_.isNaN}))
     }
+    #| Replace NA and NaN with C<$value>.
     method fill_na($value) {
         my $fill = vector($value).to_scalar;
         mv(self.to_list.map({$_ ~~ Missing || $_.isNaN ?? $fill !! $_}))
     }
+    #| Inner product with C<$other>. Never modifies the receiver, even when it is marked in-place.
     method dot($other) {
-        (self * $other).sum
+        # Copy first: a reduction must never write into an in-place receiver.
+        (self.copy * $other).sum
     }
+    #| p-norm (default 2; C<Inf> gives the maximum absolute value), scaled to avoid overflow.
     method norm($p = 2) {
         my $pv = number($p);
         domain('Norm order p must be positive') if $pv ~~ Missing || $pv.isNaN || $pv <= 0;
@@ -275,6 +437,7 @@ our class MathVector does VectorLike does Positional does Iterable is export {
         my $scaled = mv(@abs.map({ ($_ / $max) ** $pv })).sum.to_scalar;
         mv($max * ($scaled ** (1 / $pv)))
     }
+    #| Cumulative sum. NA/NaN poison later entries unless C<:na_rm>, which repeats the running total.
     method cumsum(:$na_rm = False) {
         my $remove = flag($na_rm, 'na_rm');
         my @out;
@@ -294,6 +457,7 @@ our class MathVector does VectorLike does Positional does Iterable is export {
         }
         mv(@out)
     }
+    #| Cumulative product, with the same missing-value rules as C<cumsum>.
     method cumprod(:$na_rm = False) {
         my $remove = flag($na_rm, 'na_rm');
         my @out;
@@ -313,6 +477,7 @@ our class MathVector does VectorLike does Positional does Iterable is export {
         }
         mv(@out)
     }
+    #| Lagged differences C<x[i] - x[i - lag]>.
     method diff(:$lag = 1) {
         my $k = count($lag);
         invalid('Lag must be a positive integer') unless $k > 0;
@@ -322,6 +487,7 @@ our class MathVector does VectorLike does Positional does Iterable is export {
             $a ~~ Missing || $b ~~ Missing ?? NA !! ($a - $b)
         }))
     }
+    #| Subtract the mean (C<:center>) and divide by the sample standard deviation (C<:scale>). Note: unlike R, C<:!center> still divides by the standard deviation, not the root mean square. A constant vector gives NaN.
     method scale(:$center = True, :$scale = True, :$na_rm = False) {
         my $c = flag($center, 'center');
         my $s = flag($scale, 'scale');
@@ -334,23 +500,31 @@ our class MathVector does VectorLike does Positional does Iterable is export {
         }
         $v
     }
+    #| Standard scores: C<scale> with both centering and scaling.
     method zscore(:$na_rm = False) { self.scale(:center, :scale, :$na_rm) }
+    #| Sample covariance with C<$other>.
     method cov($other, :$na_rm = False) { covariance(self, $other, :$na_rm) }
+    #| Correlation with C<$other>; see the C<cor> function.
     method cor($other, :$method = 'pearson', :$na_rm = False, :$c = 9) {
         correlation(self, $other, :$method, :$na_rm, :$c)
     }
+    #| Pearson correlation with C<$other>.
     method pearson_correlation_coef($other, :$na_rm = False) {
         correlation(self, $other, :method('pearson'), :$na_rm)
     }
+    #| Spearman rank correlation with C<$other>.
     method spearman_correlation_coef($other, :$na_rm = False) {
         correlation(self, $other, :method('spearman'), :$na_rm)
     }
+    #| Kendall tau-b with C<$other>.
     method kendall_correlation_coef($other, :$na_rm = False) {
         correlation(self, $other, :method('kendall'), :$na_rm)
     }
+    #| Biweight midcorrelation with C<$other>.
     method bi_correlation_coef($other, :$na_rm = False, :$c = 9) {
         correlation(self, $other, :method('bicor'), :$na_rm, :$c)
     }
+    #| Hash of n, na_count, min, q1, median, mean, q3, max and sd.
     method summary(:$na_rm = False) {
         my $r = flag($na_rm, 'na_rm');
         my @all = self.to_list;
@@ -368,8 +542,11 @@ our class MathVector does VectorLike does Positional does Iterable is export {
             sd       => self.sd(:na_rm($r)).to_scalar,
         }
     }
+    #| Coefficient of variation, C<sd / mean>; C<:percent> multiplies by 100.
     method cv(:$na_rm = False, :$percent = False) { coefficient-of-variation(self, :$na_rm, :$percent) }
+    #| Tukey five-number summary (minimum, lower hinge, median, upper hinge, maximum).
     method fivenum(:$na_rm = True) { fivenum-vector(self, :$na_rm) }
+    #| True when lengths match and every pair differs by at most C<$tol>. Any NA or NaN gives False.
     method approx($other, :$tol = 1e-9 --> Bool) {
         my $t = number($tol);
         domain('Tolerance must be a finite nonnegative number') if $t ~~ Missing || $t.isNaN || $t.abs == Inf || $t < 0;
@@ -386,6 +563,7 @@ our class MathVector does VectorLike does Positional does Iterable is export {
         }
         True
     }
+    #| Split into consecutive views of at most C<$size> elements.
     method chunk($size) {
         my $sz = count($size);
         invalid('Chunk size must be a positive integer') unless $sz > 0;
@@ -399,25 +577,33 @@ our class MathVector does VectorLike does Positional does Iterable is export {
         }
         @chunks.List
     }
+    #| Elements as a Set.
     method to-set(:$na_rm = False) {
         my $remove = flag($na_rm, 'na_rm');
         my @vals = $remove ?? self.to_list.grep({$_ !~~ Missing && !$_.isNaN}) !! self.to_list;
         @vals.Set
     }
+    #| Coercion to Set.
     multi method Set(MathVector:D: :$na_rm = False) { self.to-set(:$na_rm) }
+    #| Elements as a Bag (value counts).
     method to-bag(:$na_rm = False) {
         my $remove = flag($na_rm, 'na_rm');
         my @vals = $remove ?? self.to_list.grep({$_ !~~ Missing && !$_.isNaN}) !! self.to_list;
         @vals.Bag
     }
+    #| Coercion to Bag.
     multi method Bag(MathVector:D: :$na_rm = False) { self.to-bag(:$na_rm) }
+    #| Elements as a Mix.
     method to-mix(:$na_rm = False) {
         my $remove = flag($na_rm, 'na_rm');
         my @vals = $remove ?? self.to_list.grep({$_ !~~ Missing && !$_.isNaN}) !! self.to_list;
         @vals.Mix
     }
+    #| Coercion to Mix.
     multi method Mix(MathVector:D: :$na_rm = False) { self.to-mix(:$na_rm) }
+    #| Alias of C<to-bag>.
     method value-counts(:$na_rm = False) { self.to-bag(:$na_rm) }
+    #| Distinct values in order of first appearance; NA and NaN are each kept once unless C<:na_rm>.
     method unique(:$na_rm = False) {
         my $remove = flag($na_rm, 'na_rm');
         my %seen;
@@ -442,9 +628,13 @@ our class MathVector does VectorLike does Positional does Iterable is export {
         }
         mv(@out)
     }
+    #| Sorted copy. Options: C<:descending> (or C<:decreasing>), C<:na_rm>, C<:na_last>. NA/NaN are removed unless C<:na_last> is given.
     method sort(*%o) { self!ordered(False,%o) }
+    #| Zero-based positions that would sort the vector; options as for C<sort>.
     method argsort(*%o) { self!ordered(True,%o) }
+    #| Alias of C<argsort>.
     method order(*%o) { self!ordered(True,%o) }
+    #| Shared implementation of sort and argsort on top of the native stable ordering.
     method !ordered($indices,%o) {
         allowed(%o,<descending decreasing na_last na_rm>);
         invalid('Choose descending or decreasing') if (%o<descending>:exists) && (%o<decreasing>:exists);
@@ -459,25 +649,39 @@ our class MathVector does VectorLike does Positional does Iterable is export {
             $descending.Int,$out);
         mv((^@keep.elems).map({$indices ?? @keep[$out[$_]] !! $kept.at($out[$_])}))
     }
+    #| Sum, accumulated exactly before rounding. Option C<:na_rm>.
     method sum(*%o) { reduction(self,'sum',%o) }
+    #| Mean, computed from the exact sum. Option C<:na_rm>.
     method mean(*%o) { reduction(self,'mean',%o) }
+    #| Minimum (C<Inf> if empty). Option C<:na_rm>.
     method min(*%o) { reduction(self,'min',%o) }
+    #| Maximum (C<-Inf> if empty). Option C<:na_rm>.
     method max(*%o) { reduction(self,'max',%o) }
+    #| Median. Option C<:na_rm>.
     method median(*%o) { reduction(self,'median',%o) }
+    #| Sample variance (denominator n-1). Option C<:na_rm>.
     method var(*%o) { reduction(self,'var',%o) }
+    #| Sample standard deviation. Option C<:na_rm>.
     method sd(*%o) { reduction(self,'sd',%o) }
+    #| C<log(sum(exp(x)))> without overflow. Option C<:na_rm>.
     method logspace_sum(*%o) { reduction(self,'logspace_sum',%o) }
+    #| Type 7 sample quantiles. Options C<:probs>, C<:na_rm>, C<:type(7)>.
     method quantile($probs?, *%o) { quantile-vector(self,$probs,%o) }
+    #| Alias of C<quantile>.
     method quantiles($probs?, *%o) { quantile-vector(self,$probs,%o) }
+    #| Interquartile range.
     method IQR(*%o) { my $q=quantile-vector(self,[.25,.75],%o); $q.slice(1)-$q.slice(0) }
+    #| Turns C<$v.pnorm(...)>, C<$v.sqrt> and other registered operations into the matching function with this vector as first argument.
     method FALLBACK($name, |c) {
         my $id=find-operation($name,c.hash);
         invalid("Unknown MathVector method '$name'") unless $id.defined;
         invoke($id,self,|c)
     }
 }
+#| Make a MathVector from numbers, numeric strings, NA, nested collections, Sets, Bags, Mixes and other vectors. Values are flattened and copied.
 our sub mv(*@items) is export {
     my @values;
+    #| Flatten one item into the value list.
     sub append($item) {
         if $item ~~ MathVector { @values.append($item.to_list) }
         elsif $item ~~ Baggy { for $item.kxxv -> $nested { append($nested) } }
@@ -502,7 +706,9 @@ our sub mv(*@items) is export {
     }
     MathVector.new(storage=>Storage.new(:$data,validity=>$valid),length=>$n)
 }
+#| Return C<$x> itself if it is already a MathVector, otherwise convert it.
 sub vector($x) { $x ~~ MathVector ?? $x !! mv($x) }
+#| Copy a vector into the (data, validity bytes) arrays expected by the native reductions and ordering.
 sub native-arrays(MathVector $v) {
     my $data=allocated(num64,$v.length); my $valid=allocated(uint8,$v.length);
     for ^$v.length -> $i {
@@ -510,6 +716,13 @@ sub native-arrays(MathVector $v) {
         $data[$i]=$x ~~ Missing ?? 0e0 !! $x.Num;
     }
     ($data,$valid)
+}
+#|{
+R-style sequence.
+=item C<seq()> is 1; C<seq($to)> counts from 1; C<seq($from, $to)> counts in unit steps and stops at or before C<$to>.
+=item C<:from> on its own is the far end, as in R: C<seq(:from(5))> is 1..5.
+=item C<:by> sets the step; C<:length> or C<:length_out> sets the size; C<:along_with> copies another vector's size.
+Note that one positional argument always means C<to>.
 }
 our sub seq(*@pos, *%o) is export {
     allowed(%o, <from to length length_out by along_with>);
@@ -536,6 +749,13 @@ our sub seq(*@pos, *%o) is export {
         return mv((1 .. $n-opt).List);
     }
 
+    # Only :by and a length: R starts at 1.
+    if $has-len && $has-by && !$has-from && !$has-to {
+        my $step = number(%o<by>);
+        invalid('Invalid sequence step') if $step ~~ Missing || !$step || $step.isNaN || $step.abs == Inf;
+        return mv((^$n-opt).map({ 1e0 + $_ * $step }));
+    }
+
     my $raw-from = @pos.elems == 2 ?? @pos[0] !! (%o<from>:exists ?? %o<from> !! Any);
     my $raw-to   = @pos.elems == 2 ?? @pos[1] !! (@pos.elems == 1 ?? @pos[0] !! (%o<to>:exists ?? %o<to> !! Any));
 
@@ -555,9 +775,12 @@ our sub seq(*@pos, *%o) is export {
         }
     }
 
-    # Default omitted from/to to 1 (matching R's seq(5) => 1..5, seq(0) => 1,0)
-    my $a = $has-from ?? vector($raw-from).to_scalar !! 1e0;
-    my $b = $has-to   ?? vector($raw-to).to_scalar   !! 1e0;
+    # Default omitted from/to to 1 (matching R's seq(5) => 1..5, seq(0) => 1,0).
+    # A lone :from is the far endpoint, as in R: seq(:from(5)) is 1..5.
+    my $lone-from = $has-from && !$has-to && !$has-by && !$has-len;
+    my $a = $has-from && !$lone-from ?? vector($raw-from).to_scalar !! 1e0;
+    my $b = $has-to ?? vector($raw-to).to_scalar
+        !! $lone-from ?? vector($raw-from).to_scalar !! 1e0;
     invalid('Sequence endpoints must be finite') if ($a, $b).first({$_ ~~ Missing || $_.isNaN || $_.abs == Inf}).defined;
 
     if $has-by {
@@ -571,10 +794,17 @@ our sub seq(*@pos, *%o) is export {
     my $default-len = ($b - $a).abs;
     invalid('Sequence span overflows; specify :length or :by explicitly')
         if !$has-len && $default-len == Inf;
-    my $n = $has-len ?? $n-opt !! count($default-len.Int + 1);
+    unless $has-len {
+        # R's from:to counts in unit steps and need not land on `to`.
+        my $unit = $b >= $a ?? 1e0 !! -1e0;
+        my $steps = count(($default-len + 1e-10).floor);
+        return mv((0 .. $steps).map({ $a + $_ * $unit }));
+    }
+    my $n = $n-opt;
     return mv() if $n == 0;
     mv((^$n).map({$n == 1 ?? $a !! $_ == 0 ?? $a !! $_ == $n - 1 ?? $b !! (1 - $_ / ($n - 1)) * $a + ($_ / ($n - 1)) * $b}))
 }
+#| C<$num> (default 50) evenly spaced values from C<$start> to C<$stop>, as in NumPy. C<:!endpoint> excludes C<$stop>; C<:retstep> also returns the step.
 our sub linspace($start, $stop, $num?, :num(:$n), :$endpoint = True, :$retstep = False) is export {
     guard();
     invalid('num supplied twice') if $num.defined && $n.defined;
@@ -594,6 +824,7 @@ our sub linspace($start, $stop, $num?, :num(:$n), :$endpoint = True, :$retstep =
         }));
     $rs ?? ($vec, $step) !! $vec
 }
+#| Lazy arithmetic progression from C<$from> with step C<:by>. Infinite unless C<:to> is given.
 our sub lazy-seq($from, :$by = 1, :$to) is export {
     my $start = vector($from).to_scalar;
     my $step = number($by);
@@ -623,10 +854,34 @@ my @kinds = 'Wichmann-Hill','Marsaglia-Multicarry','Super-Duper','Mersenne-Twist
     'Knuth-TAOCP','user-supplied','Knuth-TAOCP-2002',"L'Ecuyer-CMRG";
 my @normals = 'Buggy Kinderman-Ramage','Ahrens-Dieter','Box-Muller','user-supplied','Inversion','Kinderman-Ramage';
 my @lengths=4,3,3,626,102,0,102,7;
+#| Position of an algorithm name in a list of choices (the position is R's numeric code).
 sub kind-index($name,@choices) {
     my $i=@choices.first(* eq $name,:k);
     invalid("Unknown algorithm '$name'") unless $i.defined;
     $i
+}
+# Seed for RNGs created without one. Microsecond time and the process id
+# separate runs; the counter (times an odd constant, so distinct modulo 2**31)
+# separates RNGs created within the same clock tick.
+my atomicint $seed-counter = 0;
+#| Seed for a generator created without one; differs between processes and between generators created within the same instant. Not cryptographic.
+sub fresh-seed() {
+    my $serial = atomic-fetch-inc($seed-counter);
+    ((now * 1_000_000).Int +^ ($*PID +< 16) +^ ($serial * 0x9E3779B1)) +& 0x7fff_ffff
+}
+
+# MoarVM never releases a NativeCall callback once it has been passed to C.
+# One closure per RNG would therefore keep every callback RNG (and its native
+# handle) alive forever. All RNGs share the two trampolines declared in the
+# class, which find the RNG that is currently drawing through this variable.
+my $callback-rng;
+my Lock $callback-lock .= new;
+
+#|{
+An owned R-compatible random number stream with its own state and lock.
+Kinds and normal kinds use R's names; the default is Mersenne-Twister with Inversion, and C<set_seed> reproduces R's C<set.seed> sequences.
+Contributor notes: the native handle is freed only by this object. Native callbacks are never released by MoarVM, so only the two shared trampolines may be passed to C.
+A user callback must not wait on another thread that uses this module: the native lock is held while it runs.
 }
 our class RNG does RandomSource is export {
     has Pointer $!handle;
@@ -636,10 +891,13 @@ our class RNG does RandomSource is export {
     has &!uniform-user;
     has &!normal-user;
     has &!init-user;
-    has &!uniform-bridge;
-    has &!normal-bridge;
     has $!callback-error;
     has Int $!cleanup=1;
+    #| The only C-callable uniform trampoline; forwards to the RNG that is drawing.
+    my sub uniform-bridge(--> num64) { $callback-rng!callback(False).Num }
+    #| The only C-callable normal trampoline; forwards to the RNG that is drawing.
+    my sub normal-bridge(--> num64) { $callback-rng!callback(True).Num }
+    #| C<RNG.new(:kind, :seed, :normal_kind, :uniform, :normal, :init)>. C<:seed> is an integer, or an R state vector (C<.Random.seed> layout). C<:uniform> and C<:normal> supply user generators.
     submethod BUILD(:$kind, :$seed, :$normal_kind='Inversion', :&uniform, :&normal, :&init, :$handle, *%extra) {
         guard();
         allowed(%extra,[]);
@@ -671,17 +929,14 @@ our class RNG does RandomSource is export {
         $!handle=$handle.defined ?? $handle.take !! rkm_rng_new($!kind,0);
         invalid(rkm_last_error()) unless $!handle;
         # Register NativeCall callback trampolines only when user callbacks are supplied.
-        &!uniform-bridge=sub (--> num64) { self!callback(False).Num } if &!uniform-user.defined;
-        &!normal-bridge=sub (--> num64) { self!callback(True).Num } if &!normal-user.defined;
-        rkm_rng_callbacks($!handle,
-            &!uniform-bridge.defined ?? &!uniform-bridge !! Callable,
-            &!normal-bridge.defined ?? &!normal-bridge !! Callable);
+        self!register-callbacks($!handle);
         unless $handle.defined {
-            self.set_seed($state.defined ?? 0 !! ($seed // ((now.Int + $*PID) +& 0x7fff_ffff)));
+            self.set_seed($state.defined ?? 0 !! ($seed // fresh-seed()));
             if $state.defined { self.state($state) }
             else { rkm_rng_normal($!handle,$!normal-kind) }
         }
     }
+    #| Free the native handle exactly once.
     submethod DESTROY() {
         if $!handle.defined && $!handle {
             my $p = $!handle;
@@ -689,6 +944,7 @@ our class RNG does RandomSource is export {
             rkm_rng_free($p);
         }
     }
+    #| Call the user generator and validate the result. Exceptions are stored and rethrown after control returns from C, because they must not unwind through C frames.
     method !callback($normal) {
         unless $!callback-error.defined {
             try {
@@ -705,7 +961,29 @@ our class RNG does RandomSource is export {
         $!cleanup=($!cleanup*1664525+1013904223) +& 0xffff_ffff;
         ($!cleanup+.5)/4294967296
     }
-    method protected(&work) { guard(); $!lock.protect({work($!handle)}) }
+    #| Point the native handle at the shared trampolines for whichever user callbacks exist.
+    method !register-callbacks($handle) {
+        rkm_rng_callbacks($handle,
+            &!uniform-user.defined ?? &uniform-bridge !! Callable,
+            &!normal-user.defined ?? &normal-bridge !! Callable);
+    }
+    #| Run C<&work> with the native handle while holding this stream's lock (and, for callback generators, the shared callback lock).
+    method protected(&work) {
+        guard();
+        $!lock.protect({
+            if &!uniform-user.defined || &!normal-user.defined {
+                $callback-lock.protect({
+                    my $previous = $callback-rng;
+                    $callback-rng = self;
+                    LEAVE $callback-rng = $previous;
+                    work($!handle)
+                })
+            } else {
+                work($!handle)
+            }
+        })
+    }
+    #| Like C<protected>, but also forbids re-entry and rethrows any exception raised inside a callback.
     method draw(&work) {
         self.protected(-> $handle {
             my $*IN-RMATH=True;
@@ -716,23 +994,21 @@ our class RNG does RandomSource is export {
             $result
         })
     }
+    #| Name of the uniform generator.
     method kind() { @kinds[$!kind] }
+    #| Without arguments, the normal-variate algorithm name. With a name, switch algorithm; C<user-supplied> needs C<:normal(&callback)>.
     method normal_kind($name?, :&normal) {
         return @normals[$!normal-kind] unless $name.defined;
         my $code=kind-index($name,@normals);
         invalid('user-supplied normals require :normal(&callback)') if $code==3 && !&normal.defined;
+        &!normal-user=&normal if &normal.defined;
         self.protected(-> $p {
-            if &normal.defined {
-                &!normal-user=&normal;
-                &!normal-bridge //= sub (--> num64) { self!callback(True).Num };
-                rkm_rng_callbacks($p,
-                    &!uniform-bridge.defined ?? &!uniform-bridge !! Callable,
-                    &!normal-bridge);
-            }
+            self!register-callbacks($p) if &normal.defined;
             rkm_rng_normal($p,$code); $!normal-kind=$code;
         });
         @normals[$code]
     }
+    #| Reseed, using R's scrambling of the integer seed. Returns self.
     method set_seed($seed) {
         my $s=number($seed);
         invalid('Seed must be an integer in -2147483647..2147483647') if $s ~~ Missing || $s.isNaN || $s.abs==Inf ||
@@ -744,6 +1020,7 @@ our class RNG does RandomSource is export {
         });
         self
     }
+    #| Without argument, the state as an Array in R's C<.Random.seed> layout. With one, validate and install it.
     method state($state?) {
         unsupported('User-supplied uniform state is callback-managed') if $!kind==5;
         my $n=@lengths[$!kind]; my $words=allocated(int32,$n);
@@ -768,6 +1045,7 @@ our class RNG does RandomSource is export {
         });
         (^$n).map({$words[$_]}).Array
     }
+    #| New generator at the same position that then advances independently. It produces the same numbers as the original: it is not a new independent stream.
     method copy() {
         self.protected(-> $p {
             my $copy=rkm_rng_copy($p); invalid(rkm_last_error()) unless $copy;
@@ -776,6 +1054,7 @@ our class RNG does RandomSource is export {
                 handle=>OwnedRNGHandle.new(pointer=>$copy))
         })
     }
+    #| True if C<streams>, C<substreams>, C<state> or C<checkpoint> is available.
     method supports($feature) {
         given $feature {
             when 'streams'|'substreams' { $!kind==7 }
@@ -784,6 +1063,7 @@ our class RNG does RandomSource is export {
             default { False }
         }
     }
+    #| Without argument, snapshot the state including the spare Box-Muller normal. With a snapshot, validate it and restore. Returns self on restore.
     method checkpoint($checkpoint?) {
         unsupported('Callbacks cannot be checkpointed') unless self.supports('checkpoint');
         if $checkpoint.defined {
@@ -810,9 +1090,13 @@ our class RNG does RandomSource is export {
             {version=>1,state=>(^$n).map({$words[$_]}).Array,box_muller=>rkm_rng_cache($p,0,0e0)}
         })
     }
+    #| Jump ahead to the next L'Ecuyer-CMRG stream (2**127 steps).
     method next_stream() { self!jump(False) }
+    #| Jump ahead to the next substream (2**76 steps).
     method next_substream() { self!jump(True) }
+    #| Alias of C<streams>.
     method split($n) { self.streams($n) }
+    #| List of C<$n> generators on consecutive independent streams, starting at the current position. The receiver is not advanced.
     method streams($n) {
         unsupported("Use L'Ecuyer-CMRG for streams") unless $!kind==7;
         my $k = count($n);
@@ -824,6 +1108,7 @@ our class RNG does RandomSource is export {
         }
         @out.List
     }
+    #| List of C<$n> generators on consecutive substreams. The receiver is not advanced.
     method substreams($n) {
         unsupported("Use L'Ecuyer-CMRG for substreams") unless $!kind==7;
         my $k = count($n);
@@ -835,15 +1120,19 @@ our class RNG does RandomSource is export {
         }
         @out.List
     }
+    #| Infinite lazy Seq of uniform draws from this stream.
     method lazy-uniform(:$min = 0, :$max = 1, :$batch = 1024) {
         lazy-draw(&runif, :$batch, :rng(self), :$min, :$max)
     }
+    #| Infinite lazy Seq of normal draws from this stream.
     method lazy-normal(:$mean = 0, :$sd = 1, :$batch = 1024) {
         lazy-draw(&rnorm, :$batch, :rng(self), :$mean, :$sd)
     }
+    #| C<rmath-supply> bound to this stream.
     method supply($batch-size, &draw, :$count) {
         rmath-supply($batch-size, &draw, :$count, :rng(self))
     }
+    #| Apply the CMRG jump matrix for a stream or substream.
     method !jump($sub) {
         unsupported("Use L'Ecuyer-CMRG for streams") unless $!kind==7;
         self.protected(-> $p {rkm_rng_jump($p,$sub.Int)}); self
@@ -851,6 +1140,7 @@ our class RNG does RandomSource is export {
 }
 my $default-rng;
 my Lock $default-lock .= new;
+#| Choose the stream for a call: an explicit C<:rng>, else C<$*RMATH-RNG>, else a lazily created process-wide default.
 sub resolved-rng($explicit=Any) {
     invalid('rng must be a Math::Rmath::RNG') if $explicit.defined && $explicit !~~ RNG;
     return $explicit if $explicit.defined;
@@ -860,7 +1150,9 @@ sub resolved-rng($explicit=Any) {
     }
     $default-lock.protect({ $default-rng //= RNG.new })
 }
+#| Seed the current default stream, like R's C<set.seed>.
 our sub set_seed($seed) is export { guard(); resolved-rng().set_seed($seed) }
+#| Get or change the uniform and normal algorithms of the current default stream, like R's C<RNGkind>. Returns the uniform kind.
 our sub RNGkind($kind?, $normal?, :$normal_kind, :$sample_kind='Rejection') is export {
     guard();
     unsupported('Only Rejection sample.kind is supported') unless $sample_kind eq 'Rejection';
@@ -882,6 +1174,7 @@ our sub RNGkind($kind?, $normal?, :$normal_kind, :$sample_kind='Rejection') is e
     } elsif $chosen.defined { $old.normal_kind($chosen) }
     resolved-rng().kind
 }
+#| Get the state of the current default stream, or replace the default stream with one built from a given state.
 our sub Random_seed($state?) is export {
     guard();
     return resolved-rng().state unless $state.defined;
@@ -892,10 +1185,13 @@ our sub Random_seed($state?) is export {
     if $*RMATH-RNG.defined { $*RMATH-RNG=$next } else { $default-lock.protect({$default-rng=$next}) }
     $next.state
 }
+#| State of the stream after C<$state> (L'Ecuyer-CMRG), like C<parallel::nextRNGStream>.
 our sub nextRNGStream($state) is export { RNG.new(seed=>$state).next_stream.state }
+#| State of the substream after C<$state>.
 our sub nextRNGSubStream($state) is export { RNG.new(seed=>$state).next_substream.state }
 
 my @operations=specs();
+#| Registry index of a function name, choosing the noncentral (C<ncp>) or mean (C<mu>) variant from the options supplied.
 sub find-operation($name,%options) {
     my $variant=%options<ncp>:exists ??
         ({chisq=>'nchisq',beta=>'nbeta',f=>'nf',t=>'nt'}{$name.substr(1)} // '') !!
@@ -903,6 +1199,7 @@ sub find-operation($name,%options) {
     @operations.first({ .<name> eq $name && .<variant> eq $variant },:k) //
         @operations.first({.<name> eq $name},:k)
 }
+#| Check every value of one distribution parameter against its domain. NA and NaN pass through.
 sub parameter($family,$name,MathVector $v) {
     for $v.to_list -> $x {
         next if $x ~~ Missing || $x.isNaN;
@@ -924,6 +1221,11 @@ sub parameter($family,$name,MathVector $v) {
         }
         domain("Invalid $family parameter '$name': $x") unless $ok;
     }
+}
+#|{
+The single dispatcher behind every registered function.
+It binds the positional argument, fills defaults, validates, recycles all inputs into one row-major argument matrix, runs the native kernel once for the whole vector and restores NA positions.
+C<$requested> is an index into the registry.
 }
 sub invoke($requested, **@args, *%options) {
     guard();
@@ -1032,6 +1334,7 @@ sub invoke($requested, **@args, *%options) {
     if $out.defined { $out.set(indices=>[^$n],values=>$value); return $out }
     $value
 }
+#| Noncentral C<rbeta>, C<rf> and C<rt> draws, composed from chi-squared and normal draws as R does.
 sub composite($name,@args,%o) {
     my %opts=%o;
     invalid('n supplied twice') if @args && (%opts<n>:exists);
@@ -1065,6 +1368,7 @@ sub composite($name,@args,%o) {
     }
     $out.defined ?? $out.set(indices=>[^$n],values=>$result) !! $result
 }
+#| C<$n> multinomial draws of C<:size> trials with relative weights C<:prob>. The result is flat: the counts of draw 0, then draw 1, and so on.
 our sub rmultinom($n,:$size!,:$prob!,:$rng,:$out) is export {
     guard(); my $draws=count($n); my $trials=count($size);
     domain('Multinomial size exceeds the supported integer range') if $trials > 2147483647;
@@ -1086,6 +1390,7 @@ our sub rmultinom($n,:$size!,:$prob!,:$rng,:$out) is export {
     my $result=mv((^($draws*@p.elems)).map({$buffer[$_]}));
     $out.defined ?? $out.set(indices=>[^$result.length],values=>$result) !! $result
 }
+#| Shared implementation of sum, mean, min, max, median, var, sd and logspace_sum, including missing-value rules.
 sub reduction($input,$name,%o) {
     guard(); allowed(%o,<na_rm>);
     my $v=vector($input); my @x=$v.to_list;
@@ -1105,6 +1410,7 @@ sub reduction($input,$name,%o) {
     my ($data,$valid)=native-arrays(mv(@x));
     mv(rkm_reduce(%op{$name},@x.elems,$data,$valid))
 }
+#| Shared implementation of quantile and IQR (type 7 only).
 sub quantile-vector($input,$positional,%options) {
     guard(); my %o=%options; allowed(%o,<probs na_rm type>);
     invalid('probs supplied twice') if $positional.defined && (%o<probs>:exists);
@@ -1131,21 +1437,37 @@ sub quantile-vector($input,$positional,%options) {
         }
     }))
 }
+#| Sum of C<$v>.
 our sub sum($v,*%o) is export { vector($v).sum(|%o) }
+#| Mean of C<$v>.
 our sub mean($v,*%o) is export { vector($v).mean(|%o) }
+#| Minimum of C<$v> (one vector argument, unlike core C<min>).
 our sub min($v,*%o) is export { vector($v).min(|%o) }
+#| Maximum of C<$v> (one vector argument, unlike core C<max>).
 our sub max($v,*%o) is export { vector($v).max(|%o) }
+#| Median of C<$v>.
 our sub median($v,*%o) is export { vector($v).median(|%o) }
+#| Sample variance of C<$v>.
 our sub var($v,*%o) is export { vector($v).var(|%o) }
+#| Sample standard deviation of C<$v>.
 our sub sd($v,*%o) is export { vector($v).sd(|%o) }
+#| C<log(sum(exp($v)))>.
 our sub logspace_sum($v,*%o) is export { vector($v).logspace_sum(|%o) }
+#| Type 7 quantiles of C<$v>.
 our sub quantile($v,$probs?,*%o) is export { vector($v).quantile($probs,|%o) }
+#| Alias of C<quantile>.
 our sub quantiles($v,$probs?,*%o) is export { vector($v).quantile($probs,|%o) }
+#| Interquartile range of C<$v>.
 our sub IQR($v,*%o) is export { vector($v).IQR(|%o) }
+#| Sorted copy of C<$v>. Not exported, to avoid replacing core C<sort>.
 our sub sort($v,*%o) { vector($v).sort(|%o) }
+#| Zero-based sorting positions.
 our sub argsort($v,*%o) is export { vector($v).argsort(|%o) }
+#| Alias of C<argsort>.
 our sub order($v,*%o) is export { vector($v).order(|%o) }
+#| Elements of C<$v> satisfying C<&predicate>.
 our sub select($v,&predicate) is export { vector($v).select(&predicate) }
+#| Recycle two inputs to a common length and keep complete pairs. Returns (status, x, y), where status is ok, NA or NaN.
 sub pairwise-extract($a, $b, Bool $remove) {
     my ($x, $y) = (vector($a), vector($b));
     my $n = $x.length && $y.length ?? ($x.length max $y.length) !! 0;
@@ -1168,6 +1490,7 @@ sub pairwise-extract($a, $b, Bool $remove) {
     return ('NaN', [], []) if $saw-nan;
     ('ok', @px.Array, @py.Array)
 }
+#| One-based ranks, ties receiving their average rank.
 sub average-ranks(@vals) {
     my $n = @vals.elems;
     my @idx = (^$n).sort({ @vals[$^a] <=> @vals[$^b] });
@@ -1182,6 +1505,7 @@ sub average-ranks(@vals) {
     }
     @ranks
 }
+#| Pearson correlation of complete pairs, scaled by powers of two so large or tiny values do not overflow or underflow.
 sub pearson-from-pairs(@px, @py) {
     return mv(NA) if @px.elems < 2;
     return mv(NaN) if @px.first(*.abs == Inf).defined || @py.first(*.abs == Inf).defined;
@@ -1209,6 +1533,7 @@ sub pearson-from-pairs(@px, @py) {
     $r = -1e0 if $r < -1e0;
     mv($r)
 }
+#| Kendall tau-b in O(n log n) using Knight's merge-sort method.
 sub kendall-from-pairs(@px, @py) {
     my $n = @px.elems;
     return mv(NA) if $n < 2;
@@ -1236,6 +1561,7 @@ sub kendall-from-pairs(@px, @py) {
     # Count inversions in y (discordant pairs) via O(n log n) merge sort
     my @ys = @ord.map({ @py[$_] });
     my Int $discordant = 0;
+    #| Sort while counting inversions (discordant pairs).
     sub mergesort(@a) {
         my $len = @a.elems;
         return @a if $len <= 1;
@@ -1276,12 +1602,14 @@ sub kendall-from-pairs(@px, @py) {
     $tau = -1e0 if $tau < -1e0;
     mv($tau)
 }
+#| Biweight midcorrelation with tuning constant C<$c> (values farther than C<c> median absolute deviations get zero weight). NaN when a median absolute deviation is zero.
 sub bicor-from-pairs(@px, @py, $c-raw) {
     my $c = number($c-raw);
     domain('Biweight tuning constant c must be finite and positive')
         if $c ~~ Missing || $c.isNaN || $c.abs == Inf || $c <= 0;
     return mv(NA) if @px.elems < 2;
     return mv(NaN) if @px.first(*.abs == Inf).defined || @py.first(*.abs == Inf).defined;
+    #| Weighted, centred and unit-length version of one variable.
     sub bicor-norm(@vals) {
         my $med = mv(@vals).median.to_scalar;
         my @dev = @vals.map(* - $med);
@@ -1307,6 +1635,7 @@ sub bicor-from-pairs(@px, @py, $c-raw) {
     $r = -1e0 if $r < -1e0;
     mv($r)
 }
+#| Sample covariance of complete pairs.
 sub covariance($a, $b, :$na_rm = False) {
     guard();
     my $remove = flag($na_rm, 'na_rm');
@@ -1328,6 +1657,7 @@ sub covariance($a, $b, :$na_rm = False) {
     my $sp = mv((^$n).map({ (@sx[$_] - $mx) * (@sy[$_] - $my) })).sum.to_scalar;
     mv(rkm_scalbn($sp / ($n - 1), $ex + $ey))
 }
+#| Validate options and dispatch to the chosen correlation method.
 sub correlation($a, $b, :$method = 'pearson', :$na_rm = False, :$c = 9) {
     guard();
     my $remove = flag($na_rm, 'na_rm');
@@ -1344,7 +1674,9 @@ sub correlation($a, $b, :$method = 'pearson', :$na_rm = False, :$c = 9) {
         when 'bicor'|'biweight' { bicor-from-pairs($px.Array, $py.Array, $c) }
     }
 }
+#| Inner product of two vectors with exact recycling.
 our sub dot($a, $b) is export { vector($a).dot($b) }
+#| Shared implementation of C<cv>.
 sub coefficient-of-variation($input, :$na_rm = False, :$percent = False) {
     guard();
     my $remove = flag($na_rm, 'na_rm');
@@ -1359,6 +1691,7 @@ sub coefficient-of-variation($input, :$na_rm = False, :$percent = False) {
     my $val = $m == 0 ?? ($s == 0 ?? NaN !! ($s > 0 ?? Inf !! -Inf)) !! ($s / $m);
     mv($pct ?? $val * 100e0 !! $val)
 }
+#| Shared implementation of C<fivenum>, using R's hinge positions.
 sub fivenum-vector($input, :$na_rm = True) {
     guard();
     my $remove = flag($na_rm, 'na_rm');
@@ -1378,33 +1711,44 @@ sub fivenum-vector($input, :$na_rm = True) {
         $lo == $hi || $a == $b ?? $a !! mv($a, $b).mean.to_scalar
     }))
 }
+#| Coefficient of variation C<sd / mean>; C<:percent> multiplies by 100.
 our sub cv($v, :$na_rm = False, :$percent = False) is export {
     coefficient-of-variation($v, :$na_rm, :$percent)
 }
+#| Tukey five-number summary, as R's C<fivenum>.
 our sub fivenum($v, :$na_rm = True) is export {
     fivenum-vector($v, :$na_rm)
 }
+#| Sample covariance. C<:na_rm> drops incomplete pairs.
 our sub cov($x, $y, :$na_rm = False) is export { covariance($x, $y, :$na_rm) }
+#| Correlation by C<:method>: C<pearson> (default), C<spearman>, C<kendall>, C<bicor> or C<biweight>.
 our sub cor($x, $y, :$method = 'pearson', :$na_rm = False, :$c = 9) is export {
     correlation($x, $y, :$method, :$na_rm, :$c)
 }
+#| Pearson product-moment correlation.
 our sub pearson_correlation_coef($x, $y, :$na_rm = False) is export {
     correlation($x, $y, :method('pearson'), :$na_rm)
 }
+#| Spearman rank correlation.
 our sub spearman_correlation_coef($x, $y, :$na_rm = False) is export {
     correlation($x, $y, :method('spearman'), :$na_rm)
 }
+#| Kendall tau-b rank correlation.
 our sub kendall_correlation_coef($x, $y, :$na_rm = False) is export {
     correlation($x, $y, :method('kendall'), :$na_rm)
 }
+#| Robust biweight midcorrelation.
 our sub bi_correlation_coef($x, $y, :$na_rm = False, :$c = 9) is export {
     correlation($x, $y, :method('bicor'), :$na_rm, :$c)
 }
 
+#| A distribution family with fixed parameters, created by C<dist>.
 our class Dist does ProbabilityDistribution is export {
     has Str $.family;
     has %.params;
+    #| Internal constructor.
     submethod BUILD(:$!family!, :%!params) { }
+    #| Merge stored and per-call parameters and invoke the matching d/p/q/r operation.
     method !dispatch(Str $prefix, $arg, %extra) {
         my $fn = $prefix ~ $!family;
         if $fn eq 'rmultinom' {
@@ -1416,12 +1760,17 @@ our class Dist does ProbabilityDistribution is export {
         unsupported("Distribution '$!family' does not support '$prefix' mode") unless $id.defined;
         invoke($id, $arg, |%merged)
     }
+    #| Density or mass at C<$x>.
     method d($x, *%o) { self!dispatch('d', $x, %o) }
+    #| Cumulative probability at C<$q>.
     method p($q, *%o) { self!dispatch('p', $q, %o) }
+    #| Quantile at C<$p>.
     method q($p, *%o) { self!dispatch('q', $p, %o) }
+    #| C<$n> random draws.
     method r($n, *%o) { self!dispatch('r', $n, %o) }
 }
 my %known-families = (|@operations.grep({ .<mode> ne 's' }).map(*.<family>), 'multinom').Set;
+#| Create a distribution object, e.g. C<dist('norm', :mean(10), :sd(2))>; an existing distribution is returned unchanged.
 our proto sub dist(|) is export { * }
 multi sub dist(ProbabilityDistribution:D $d) { $d }
 multi sub dist(Str:D $family, *%params) {
@@ -1429,6 +1778,7 @@ multi sub dist(Str:D $family, *%params) {
     Dist.new(:$family, :%params)
 }
 
+#| Metadata (name, C symbol, family, mode, variant, parameters, defaults) for every native operation.
 our sub rmath-registry() is export {
     @operations.map({ %(
         name     => .<name>,
@@ -1440,10 +1790,12 @@ our sub rmath-registry() is export {
         defaults => .<defaults>.Array,
     ) }).List
 }
+#| Registry entries for one function name, including its variants.
 our sub rmath-spec(Str:D $name) is export {
     rmath-registry().grep({ .<name> eq $name }).List
 }
 
+#| Implements C<is vectorized>: a scalar routine is applied element by element over recycled vector arguments, and NA inputs give NA without calling it. Named arguments are passed through.
 multi sub trait_mod:<is>(Routine $r, :$vectorized!) is export {
     $r.wrap(sub (**@args, *%named) {
         guard();
@@ -1460,6 +1812,7 @@ multi sub trait_mod:<is>(Routine $r, :$vectorized!) is export {
     });
 }
 
+#| Infinite lazy Seq of values from a generator function such as C<&rnorm>, drawn C<$batch> at a time.
 our sub lazy-draw(&fn, :$batch = 1024, :$rng, *%opts) is export {
     my $b = count($batch);
     invalid('Lazy batch size must be positive') unless $b > 0;
@@ -1471,6 +1824,7 @@ our sub lazy-draw(&fn, :$batch = 1024, :$rng, *%opts) is export {
     }
 }
 
+#| Start C<$n-tasks> Promises, each with its own L'Ecuyer-CMRG stream, and return them. A two-argument worker also receives the task index. A supplied C<:rng> is not advanced, so calling again repeats the same streams.
 our sub async-simulate($n-tasks, &work, :$seed, :$rng, :$normal_kind = 'Inversion') is export {
     guard();
     my $tasks = count($n-tasks);
@@ -1486,9 +1840,11 @@ our sub async-simulate($n-tasks, &work, :$seed, :$rng, :$normal_kind = 'Inversio
         start { $two ?? &work($worker-rng, $i) !! &work($worker-rng) }
     }).List
 }
+#| C<async-simulate>, then await and return the results in task order.
 our sub parallel-simulate($n-tasks, &work, :$seed, :$rng, :$normal_kind = 'Inversion') is export {
     await(async-simulate($n-tasks, &work, :$seed, :$rng, :$normal_kind)).List
 }
+#| Split a vector into C<:chunks> contiguous views, apply C<&fn> to each concurrently and concatenate the results.
 our sub parallel-apply($input, &fn, :$chunks = 4) is export {
     guard();
     my $v = vector($input);
@@ -1500,6 +1856,7 @@ our sub parallel-apply($input, &fn, :$chunks = 4) is export {
     my @promises = @parts.map(-> $part { start { vector(&fn($part)) } });
     mv(await(@promises))
 }
+#| A Supply emitting batches of draws; infinite unless C<:count> is given.
 our sub rmath-supply($batch-size, &draw, :$count, :$rng) is export {
     my $b = count($batch-size);
     invalid('Supply batch size must be positive') unless $b > 0;
@@ -1517,6 +1874,7 @@ our sub rmath-supply($batch-size, &draw, :$count, :$rng) is export {
     }
 }
 
+#| Directory containing the C header C<rmath-raku.h>, for C code that links against the bridge.
 our sub include_dir() is export {
     my $installed=try %?RESOURCES<include/rmath-raku.h>.IO;
     invalid('Installed native header is missing') unless $installed ~~ IO::Path && $installed.f;
@@ -1539,6 +1897,7 @@ our sub include_dir() is export {
     })
 }
 
+#| Element-wise operator implementation with recycling, NA propagation, three-valued logic and in-place targets. Division follows IEEE rules (C<1/0> is Inf, C<0/0> is NaN).
 sub binary($a,$b,$operator) {
     guard();
     my ($x,$y)=(vector($a),vector($b));
@@ -1556,7 +1915,7 @@ sub binary($a,$b,$operator) {
         else {
             given $operator {
                 when '+' {$u+$v}; when '-' {$u-$v}; when '*' {$u*$v};
-                when '/' {$u/$v}; when '**' {rkm_power($u.Num,$v.Num)};
+                when '/' {nqp::div_n($u.Num,$v.Num)}; when '**' {rkm_power($u.Num,$v.Num)};
                 when '%' {rkm_remainder($u.Num,$v.Num)};
                 when 'lt' {($u < $v).Int}; when 'le' {($u <= $v).Int};
                 when 'gt' {($u > $v).Int}; when 'ge' {($u >= $v).Int};
@@ -1571,169 +1930,300 @@ sub binary($a,$b,$operator) {
     $result
 }
 # BEGIN GENERATED OPERATORS
+#| Element-wise addition where at least one operand is a MathVector; lengths must recycle exactly.
 multi sub infix:«+»(MathVector:D $a, MathVector:D $b) is export { binary($a,$b,'+') }
 multi sub infix:«+»(MathVector:D $a, Any $b) is export { binary($a,$b,'+') }
 multi sub infix:«+»(Any $a, MathVector:D $b) is export { binary($a,$b,'+') }
+#| Element-wise subtraction where at least one operand is a MathVector; lengths must recycle exactly.
 multi sub infix:«-»(MathVector:D $a, MathVector:D $b) is export { binary($a,$b,'-') }
 multi sub infix:«-»(MathVector:D $a, Any $b) is export { binary($a,$b,'-') }
 multi sub infix:«-»(Any $a, MathVector:D $b) is export { binary($a,$b,'-') }
+#| Element-wise multiplication where at least one operand is a MathVector; lengths must recycle exactly.
 multi sub infix:«*»(MathVector:D $a, MathVector:D $b) is export { binary($a,$b,'*') }
 multi sub infix:«*»(MathVector:D $a, Any $b) is export { binary($a,$b,'*') }
 multi sub infix:«*»(Any $a, MathVector:D $b) is export { binary($a,$b,'*') }
+#| Element-wise division (IEEE rules) where at least one operand is a MathVector; lengths must recycle exactly.
 multi sub infix:«/»(MathVector:D $a, MathVector:D $b) is export { binary($a,$b,'/') }
 multi sub infix:«/»(MathVector:D $a, Any $b) is export { binary($a,$b,'/') }
 multi sub infix:«/»(Any $a, MathVector:D $b) is export { binary($a,$b,'/') }
+#| Element-wise power where at least one operand is a MathVector; lengths must recycle exactly.
 multi sub infix:«**»(MathVector:D $a, MathVector:D $b) is export { binary($a,$b,'**') }
 multi sub infix:«**»(MathVector:D $a, Any $b) is export { binary($a,$b,'**') }
 multi sub infix:«**»(Any $a, MathVector:D $b) is export { binary($a,$b,'**') }
+#| Element-wise remainder with the sign of the divisor, as R's %% where at least one operand is a MathVector; lengths must recycle exactly.
 multi sub infix:«%»(MathVector:D $a, MathVector:D $b) is export { binary($a,$b,'%') }
 multi sub infix:«%»(MathVector:D $a, Any $b) is export { binary($a,$b,'%') }
 multi sub infix:«%»(Any $a, MathVector:D $b) is export { binary($a,$b,'%') }
+#| Element-wise less-than mask where at least one operand is a MathVector; lengths must recycle exactly.
 multi sub infix:«<»(MathVector:D $a, MathVector:D $b) is export { binary($a,$b,'lt') }
 multi sub infix:«<»(MathVector:D $a, Any $b) is export { binary($a,$b,'lt') }
 multi sub infix:«<»(Any $a, MathVector:D $b) is export { binary($a,$b,'lt') }
+#| Element-wise at-most mask where at least one operand is a MathVector; lengths must recycle exactly.
 multi sub infix:«<=»(MathVector:D $a, MathVector:D $b) is export { binary($a,$b,'le') }
 multi sub infix:«<=»(MathVector:D $a, Any $b) is export { binary($a,$b,'le') }
 multi sub infix:«<=»(Any $a, MathVector:D $b) is export { binary($a,$b,'le') }
+#| Element-wise greater-than mask where at least one operand is a MathVector; lengths must recycle exactly.
 multi sub infix:«>»(MathVector:D $a, MathVector:D $b) is export { binary($a,$b,'gt') }
 multi sub infix:«>»(MathVector:D $a, Any $b) is export { binary($a,$b,'gt') }
 multi sub infix:«>»(Any $a, MathVector:D $b) is export { binary($a,$b,'gt') }
+#| Element-wise at-least mask where at least one operand is a MathVector; lengths must recycle exactly.
 multi sub infix:«>=»(MathVector:D $a, MathVector:D $b) is export { binary($a,$b,'ge') }
 multi sub infix:«>=»(MathVector:D $a, Any $b) is export { binary($a,$b,'ge') }
 multi sub infix:«>=»(Any $a, MathVector:D $b) is export { binary($a,$b,'ge') }
+#| Element-wise equality mask where at least one operand is a MathVector; lengths must recycle exactly.
 multi sub infix:«==»(MathVector:D $a, MathVector:D $b) is export { binary($a,$b,'eq') }
 multi sub infix:«==»(MathVector:D $a, Any $b) is export { binary($a,$b,'eq') }
 multi sub infix:«==»(Any $a, MathVector:D $b) is export { binary($a,$b,'eq') }
+#| Element-wise inequality mask where at least one operand is a MathVector; lengths must recycle exactly.
 multi sub infix:«!=»(MathVector:D $a, MathVector:D $b) is export { binary($a,$b,'ne') }
 multi sub infix:«!=»(MathVector:D $a, Any $b) is export { binary($a,$b,'ne') }
 multi sub infix:«!=»(Any $a, MathVector:D $b) is export { binary($a,$b,'ne') }
+#| Element-wise three-valued logical AND where at least one operand is a MathVector; lengths must recycle exactly.
 multi sub infix:«+&»(MathVector:D $a, MathVector:D $b) is export { binary($a,$b,'&') }
 multi sub infix:«+&»(MathVector:D $a, Any $b) is export { binary($a,$b,'&') }
 multi sub infix:«+&»(Any $a, MathVector:D $b) is export { binary($a,$b,'&') }
+#| Element-wise three-valued logical OR where at least one operand is a MathVector; lengths must recycle exactly.
 multi sub infix:«+|»(MathVector:D $a, MathVector:D $b) is export { binary($a,$b,'|') }
 multi sub infix:«+|»(MathVector:D $a, Any $b) is export { binary($a,$b,'|') }
 multi sub infix:«+|»(Any $a, MathVector:D $b) is export { binary($a,$b,'|') }
+#| Element-wise negation.
 multi sub prefix:<->(MathVector:D $v) is export { binary($v,-1,'*') }
 # END GENERATED OPERATORS
+#| C<a ⋅ b>: inner product.
 multi sub infix:<⋅>(MathVector:D $a, MathVector:D $b) is export { $a.dot($b) }
 multi sub infix:<⋅>(MathVector:D $a, Any $b) is export { $a.dot($b) }
 multi sub infix:<⋅>(Any $a, MathVector:D $b) is export { vector($a).dot($b) }
+#| C<a ≈ b>: True when two vectors agree within 1e-9.
 multi sub infix:<≈>(MathVector:D $a, MathVector:D $b) is export { $a.approx($b) }
 multi sub infix:<≈>(MathVector:D $a, Any $b) is export { $a.approx($b) }
 multi sub infix:<≈>(Any $a, MathVector:D $b) is export { vector($a).approx($b) }
+#| C<¬v>: three-valued logical NOT.
 multi sub prefix:<¬>(MathVector:D $v) is export { $v.not }
 # BEGIN GENERATED FUNCTIONS
+#| Density or probability mass of the normal distribution. Parameters: C<mean> (0), C<sd> (1). Option C<:log>.
 our sub dnorm(|c) is export { invoke(0, |c) }
+#| Cumulative distribution function of the normal distribution. Parameters: C<mean> (0), C<sd> (1). Options C<:lower_tail>, C<:log_p>.
 our sub pnorm(|c) is export { invoke(1, |c) }
+#| Quantile function (inverse CDF) of the normal distribution. Parameters: C<mean> (0), C<sd> (1). Options C<:lower_tail>, C<:log_p>.
 our sub qnorm(|c) is export { invoke(2, |c) }
+#| Random draws from the normal distribution. The first argument is the number of draws. Parameters: C<mean> (0), C<sd> (1). Option C<:rng>.
 our sub rnorm(|c) is export { invoke(3, |c) }
+#| Density or probability mass of the uniform distribution. Parameters: C<min> (0), C<max> (1). Option C<:log>.
 our sub dunif(|c) is export { invoke(4, |c) }
+#| Cumulative distribution function of the uniform distribution. Parameters: C<min> (0), C<max> (1). Options C<:lower_tail>, C<:log_p>.
 our sub punif(|c) is export { invoke(5, |c) }
+#| Quantile function (inverse CDF) of the uniform distribution. Parameters: C<min> (0), C<max> (1). Options C<:lower_tail>, C<:log_p>.
 our sub qunif(|c) is export { invoke(6, |c) }
+#| Random draws from the uniform distribution. The first argument is the number of draws. Parameters: C<min> (0), C<max> (1). Option C<:rng>.
 our sub runif(|c) is export { invoke(7, |c) }
+#| Density or probability mass of the gamma distribution. Parameters: C<shape>, and C<scale> (1) or C<rate>. Option C<:log>.
 our sub dgamma(|c) is export { invoke(8, |c) }
+#| Cumulative distribution function of the gamma distribution. Parameters: C<shape>, and C<scale> (1) or C<rate>. Options C<:lower_tail>, C<:log_p>.
 our sub pgamma(|c) is export { invoke(9, |c) }
+#| Quantile function (inverse CDF) of the gamma distribution. Parameters: C<shape>, and C<scale> (1) or C<rate>. Options C<:lower_tail>, C<:log_p>.
 our sub qgamma(|c) is export { invoke(10, |c) }
+#| Random draws from the gamma distribution. The first argument is the number of draws. Parameters: C<shape>, and C<scale> (1) or C<rate>. Option C<:rng>.
 our sub rgamma(|c) is export { invoke(11, |c) }
+#| Density or probability mass of the beta distribution. Parameters: C<shape1>, C<shape2>, optional C<ncp>. Option C<:log>.
 our sub dbeta(|c) is export { invoke(12, |c) }
+#| Cumulative distribution function of the beta distribution. Parameters: C<shape1>, C<shape2>, optional C<ncp>. Options C<:lower_tail>, C<:log_p>.
 our sub pbeta(|c) is export { invoke(13, |c) }
+#| Quantile function (inverse CDF) of the beta distribution. Parameters: C<shape1>, C<shape2>, optional C<ncp>. Options C<:lower_tail>, C<:log_p>.
 our sub qbeta(|c) is export { invoke(14, |c) }
+#| Random draws from the beta distribution. The first argument is the number of draws. Parameters: C<shape1>, C<shape2>, optional C<ncp>. Option C<:rng>.
 our sub rbeta(|c) is export { invoke(15, |c) }
+#| Density or probability mass of the log-normal distribution. Parameters: C<meanlog> (0), C<sdlog> (1). Option C<:log>.
 our sub dlnorm(|c) is export { invoke(16, |c) }
+#| Cumulative distribution function of the log-normal distribution. Parameters: C<meanlog> (0), C<sdlog> (1). Options C<:lower_tail>, C<:log_p>.
 our sub plnorm(|c) is export { invoke(17, |c) }
+#| Quantile function (inverse CDF) of the log-normal distribution. Parameters: C<meanlog> (0), C<sdlog> (1). Options C<:lower_tail>, C<:log_p>.
 our sub qlnorm(|c) is export { invoke(18, |c) }
+#| Random draws from the log-normal distribution. The first argument is the number of draws. Parameters: C<meanlog> (0), C<sdlog> (1). Option C<:rng>.
 our sub rlnorm(|c) is export { invoke(19, |c) }
+#| Density or probability mass of the chi-squared distribution. Parameters: C<df>, optional C<ncp>. Option C<:log>.
 our sub dchisq(|c) is export { invoke(20, |c) }
+#| Cumulative distribution function of the chi-squared distribution. Parameters: C<df>, optional C<ncp>. Options C<:lower_tail>, C<:log_p>.
 our sub pchisq(|c) is export { invoke(21, |c) }
+#| Quantile function (inverse CDF) of the chi-squared distribution. Parameters: C<df>, optional C<ncp>. Options C<:lower_tail>, C<:log_p>.
 our sub qchisq(|c) is export { invoke(22, |c) }
+#| Random draws from the chi-squared distribution. The first argument is the number of draws. Parameters: C<df>, optional C<ncp>. Option C<:rng>.
 our sub rchisq(|c) is export { invoke(23, |c) }
+#| Density or probability mass of the F distribution. Parameters: C<df1>, C<df2>, optional C<ncp>. Option C<:log>.
 our sub df(|c) is export { invoke(24, |c) }
+#| Cumulative distribution function of the F distribution. Parameters: C<df1>, C<df2>, optional C<ncp>. Options C<:lower_tail>, C<:log_p>.
 our sub pf(|c) is export { invoke(25, |c) }
+#| Quantile function (inverse CDF) of the F distribution. Parameters: C<df1>, C<df2>, optional C<ncp>. Options C<:lower_tail>, C<:log_p>.
 our sub qf(|c) is export { invoke(26, |c) }
+#| Random draws from the F distribution. The first argument is the number of draws. Parameters: C<df1>, C<df2>, optional C<ncp>. Option C<:rng>.
 our sub rf(|c) is export { invoke(27, |c) }
+#| Density or probability mass of the Student t distribution. Parameters: C<df>, optional C<ncp>. Option C<:log>.
 our sub dt(|c) is export { invoke(28, |c) }
+#| Cumulative distribution function of the Student t distribution. Parameters: C<df>, optional C<ncp>. Options C<:lower_tail>, C<:log_p>.
 our sub pt(|c) is export { invoke(29, |c) }
+#| Quantile function (inverse CDF) of the Student t distribution. Parameters: C<df>, optional C<ncp>. Options C<:lower_tail>, C<:log_p>.
 our sub qt(|c) is export { invoke(30, |c) }
+#| Random draws from the Student t distribution. The first argument is the number of draws. Parameters: C<df>, optional C<ncp>. Option C<:rng>.
 our sub rt(|c) is export { invoke(31, |c) }
+#| Density or probability mass of the binomial distribution. Parameters: C<size>, C<prob>. Option C<:log>.
 our sub dbinom(|c) is export { invoke(32, |c) }
+#| Cumulative distribution function of the binomial distribution. Parameters: C<size>, C<prob>. Options C<:lower_tail>, C<:log_p>.
 our sub pbinom(|c) is export { invoke(33, |c) }
+#| Quantile function (inverse CDF) of the binomial distribution. Parameters: C<size>, C<prob>. Options C<:lower_tail>, C<:log_p>.
 our sub qbinom(|c) is export { invoke(34, |c) }
+#| Random draws from the binomial distribution. The first argument is the number of draws. Parameters: C<size>, C<prob>. Option C<:rng>.
 our sub rbinom(|c) is export { invoke(35, |c) }
+#| Density or probability mass of the Cauchy distribution. Parameters: C<location> (0), C<scale> (1). Option C<:log>.
 our sub dcauchy(|c) is export { invoke(36, |c) }
+#| Cumulative distribution function of the Cauchy distribution. Parameters: C<location> (0), C<scale> (1). Options C<:lower_tail>, C<:log_p>.
 our sub pcauchy(|c) is export { invoke(37, |c) }
+#| Quantile function (inverse CDF) of the Cauchy distribution. Parameters: C<location> (0), C<scale> (1). Options C<:lower_tail>, C<:log_p>.
 our sub qcauchy(|c) is export { invoke(38, |c) }
+#| Random draws from the Cauchy distribution. The first argument is the number of draws. Parameters: C<location> (0), C<scale> (1). Option C<:rng>.
 our sub rcauchy(|c) is export { invoke(39, |c) }
+#| Density or probability mass of the exponential distribution. Parameters: C<rate> (1). Option C<:log>.
 our sub dexp(|c) is export { invoke(40, |c) }
+#| Cumulative distribution function of the exponential distribution. Parameters: C<rate> (1). Options C<:lower_tail>, C<:log_p>.
 our sub pexp(|c) is export { invoke(41, |c) }
+#| Quantile function (inverse CDF) of the exponential distribution. Parameters: C<rate> (1). Options C<:lower_tail>, C<:log_p>.
 our sub qexp(|c) is export { invoke(42, |c) }
+#| Random draws from the exponential distribution. The first argument is the number of draws. Parameters: C<rate> (1). Option C<:rng>.
 our sub rexp(|c) is export { invoke(43, |c) }
+#| Density or probability mass of the geometric distribution. Parameters: C<prob>. Option C<:log>.
 our sub dgeom(|c) is export { invoke(44, |c) }
+#| Cumulative distribution function of the geometric distribution. Parameters: C<prob>. Options C<:lower_tail>, C<:log_p>.
 our sub pgeom(|c) is export { invoke(45, |c) }
+#| Quantile function (inverse CDF) of the geometric distribution. Parameters: C<prob>. Options C<:lower_tail>, C<:log_p>.
 our sub qgeom(|c) is export { invoke(46, |c) }
+#| Random draws from the geometric distribution. The first argument is the number of draws. Parameters: C<prob>. Option C<:rng>.
 our sub rgeom(|c) is export { invoke(47, |c) }
+#| Density or probability mass of the hypergeometric distribution. Parameters: C<m>, C<n>, C<k>; for draws pass the count positionally or as C<nn>. Option C<:log>.
 our sub dhyper(|c) is export { invoke(48, |c) }
+#| Cumulative distribution function of the hypergeometric distribution. Parameters: C<m>, C<n>, C<k>; for draws pass the count positionally or as C<nn>. Options C<:lower_tail>, C<:log_p>.
 our sub phyper(|c) is export { invoke(49, |c) }
+#| Quantile function (inverse CDF) of the hypergeometric distribution. Parameters: C<m>, C<n>, C<k>; for draws pass the count positionally or as C<nn>. Options C<:lower_tail>, C<:log_p>.
 our sub qhyper(|c) is export { invoke(50, |c) }
+#| Random draws from the hypergeometric distribution. The first argument is the number of draws. Parameters: C<m>, C<n>, C<k>; for draws pass the count positionally or as C<nn>. Option C<:rng>.
 our sub rhyper(|c) is export { invoke(51, |c) }
+#| Density or probability mass of the negative binomial distribution. Parameters: C<size> and either C<prob> or C<mu>. Option C<:log>.
 our sub dnbinom(|c) is export { invoke(52, |c) }
+#| Cumulative distribution function of the negative binomial distribution. Parameters: C<size> and either C<prob> or C<mu>. Options C<:lower_tail>, C<:log_p>.
 our sub pnbinom(|c) is export { invoke(53, |c) }
+#| Quantile function (inverse CDF) of the negative binomial distribution. Parameters: C<size> and either C<prob> or C<mu>. Options C<:lower_tail>, C<:log_p>.
 our sub qnbinom(|c) is export { invoke(54, |c) }
+#| Random draws from the negative binomial distribution. The first argument is the number of draws. Parameters: C<size> and either C<prob> or C<mu>. Option C<:rng>.
 our sub rnbinom(|c) is export { invoke(55, |c) }
+#| Density or probability mass of the Poisson distribution. Parameters: C<lambda>. Option C<:log>.
 our sub dpois(|c) is export { invoke(56, |c) }
+#| Cumulative distribution function of the Poisson distribution. Parameters: C<lambda>. Options C<:lower_tail>, C<:log_p>.
 our sub ppois(|c) is export { invoke(57, |c) }
+#| Quantile function (inverse CDF) of the Poisson distribution. Parameters: C<lambda>. Options C<:lower_tail>, C<:log_p>.
 our sub qpois(|c) is export { invoke(58, |c) }
+#| Random draws from the Poisson distribution. The first argument is the number of draws. Parameters: C<lambda>. Option C<:rng>.
 our sub rpois(|c) is export { invoke(59, |c) }
+#| Density or probability mass of the Weibull distribution. Parameters: C<shape>, C<scale> (1). Option C<:log>.
 our sub dweibull(|c) is export { invoke(60, |c) }
+#| Cumulative distribution function of the Weibull distribution. Parameters: C<shape>, C<scale> (1). Options C<:lower_tail>, C<:log_p>.
 our sub pweibull(|c) is export { invoke(61, |c) }
+#| Quantile function (inverse CDF) of the Weibull distribution. Parameters: C<shape>, C<scale> (1). Options C<:lower_tail>, C<:log_p>.
 our sub qweibull(|c) is export { invoke(62, |c) }
+#| Random draws from the Weibull distribution. The first argument is the number of draws. Parameters: C<shape>, C<scale> (1). Option C<:rng>.
 our sub rweibull(|c) is export { invoke(63, |c) }
+#| Density or probability mass of the logistic distribution. Parameters: C<location> (0), C<scale> (1). Option C<:log>.
 our sub dlogis(|c) is export { invoke(64, |c) }
+#| Cumulative distribution function of the logistic distribution. Parameters: C<location> (0), C<scale> (1). Options C<:lower_tail>, C<:log_p>.
 our sub plogis(|c) is export { invoke(65, |c) }
+#| Quantile function (inverse CDF) of the logistic distribution. Parameters: C<location> (0), C<scale> (1). Options C<:lower_tail>, C<:log_p>.
 our sub qlogis(|c) is export { invoke(66, |c) }
+#| Random draws from the logistic distribution. The first argument is the number of draws. Parameters: C<location> (0), C<scale> (1). Option C<:rng>.
 our sub rlogis(|c) is export { invoke(67, |c) }
+#| Density or probability mass of the Wilcoxon rank-sum statistic distribution. Parameters: C<m>, C<n>; for draws pass the count positionally or as C<nn>. Option C<:log>.
 our sub dwilcox(|c) is export { invoke(68, |c) }
+#| Cumulative distribution function of the Wilcoxon rank-sum statistic distribution. Parameters: C<m>, C<n>; for draws pass the count positionally or as C<nn>. Options C<:lower_tail>, C<:log_p>.
 our sub pwilcox(|c) is export { invoke(69, |c) }
+#| Quantile function (inverse CDF) of the Wilcoxon rank-sum statistic distribution. Parameters: C<m>, C<n>; for draws pass the count positionally or as C<nn>. Options C<:lower_tail>, C<:log_p>.
 our sub qwilcox(|c) is export { invoke(70, |c) }
+#| Random draws from the Wilcoxon rank-sum statistic distribution. The first argument is the number of draws. Parameters: C<m>, C<n>; for draws pass the count positionally or as C<nn>. Option C<:rng>.
 our sub rwilcox(|c) is export { invoke(71, |c) }
+#| Density or probability mass of the Wilcoxon signed-rank statistic distribution. Parameters: C<n>; for draws pass the count positionally or as C<nn>. Option C<:log>.
 our sub dsignrank(|c) is export { invoke(72, |c) }
+#| Cumulative distribution function of the Wilcoxon signed-rank statistic distribution. Parameters: C<n>; for draws pass the count positionally or as C<nn>. Options C<:lower_tail>, C<:log_p>.
 our sub psignrank(|c) is export { invoke(73, |c) }
+#| Quantile function (inverse CDF) of the Wilcoxon signed-rank statistic distribution. Parameters: C<n>; for draws pass the count positionally or as C<nn>. Options C<:lower_tail>, C<:log_p>.
 our sub qsignrank(|c) is export { invoke(74, |c) }
+#| Random draws from the Wilcoxon signed-rank statistic distribution. The first argument is the number of draws. Parameters: C<n>; for draws pass the count positionally or as C<nn>. Option C<:rng>.
 our sub rsignrank(|c) is export { invoke(75, |c) }
+#| CDF of the studentized range. Parameters C<nmeans>, C<df>, C<nranges> (1).
 our sub ptukey(|c) is export { invoke(93, |c) }
+#| Quantile of the studentized range.
 our sub qtukey(|c) is export { invoke(94, |c) }
+#| Gamma function.
 our sub gamma(|c) is export { invoke(95, |c) }
+#| Natural log of the absolute gamma function.
 our sub lgamma(|c) is export { invoke(96, |c) }
+#| Derivative of C<lgamma>.
 our sub digamma(|c) is export { invoke(97, |c) }
+#| Second derivative of C<lgamma>.
 our sub trigamma(|c) is export { invoke(98, |c) }
+#| Polygamma function of order C<deriv> (0 gives digamma).
 our sub psigamma(|c) is export { invoke(99, |c) }
+#| Beta function B(a, b).
 our sub beta(|c) is export { invoke(100, |c) }
+#| Log of the beta function.
 our sub lbeta(|c) is export { invoke(101, |c) }
+#| Binomial coefficient of C<n> and C<k>.
 our sub choose(|c) is export { invoke(102, |c) }
+#| Log of the absolute binomial coefficient.
 our sub lchoose(|c) is export { invoke(103, |c) }
+#| Modified Bessel function of the first kind, order C<nu>. C<:expon_scaled> multiplies by exp(-x).
 our sub besselI(|c) is export { invoke(104, |c) }
+#| Bessel function of the first kind, order C<nu>.
 our sub besselJ(|c) is export { invoke(105, |c) }
+#| Modified Bessel function of the second kind, order C<nu>. C<:expon_scaled> multiplies by exp(x).
 our sub besselK(|c) is export { invoke(106, |c) }
+#| Bessel function of the second kind, order C<nu>.
 our sub besselY(|c) is export { invoke(107, |c) }
+#| Round to C<digits> decimal places, as R.
 our sub round(|c) is export { invoke(108, |c) }
+#| Round to C<digits> significant digits.
 our sub signif(|c) is export { invoke(109, |c) }
+#| Truncate toward zero.
 our sub trunc(|c) is export { invoke(110, |c) }
+#| Sign: -1, 0 or 1.
 our sub sign(|c) is export { invoke(111, |c) }
+#| sin(pi * x), exact at multiples of one half.
 our sub sinpi(|c) is export { invoke(112, |c) }
+#| cos(pi * x), exact at multiples of one half.
 our sub cospi(|c) is export { invoke(113, |c) }
+#| tan(pi * x).
 our sub tanpi(|c) is export { invoke(114, |c) }
+#| log(1 + x) - x, accurate for small x.
 our sub log1pmx(|c) is export { invoke(115, |c) }
+#| log(1 + exp(x)) without overflow.
 our sub log1pexp(|c) is export { invoke(116, |c) }
+#| log(1 - exp(-x)) for positive x.
 our sub log1mexp(|c) is export { invoke(117, |c) }
+#| log(gamma(1 + x)), accurate for small x.
 our sub lgamma1p(|c) is export { invoke(118, |c) }
+#| log(exp(logx) + exp(logy)) without overflow.
 our sub logspace_add(|c) is export { invoke(119, |c) }
+#| log(exp(logx) - exp(logy)) without overflow.
 our sub logspace_sub(|c) is export { invoke(120, |c) }
+#| (1 + x) ** y, accurately.
 our sub pow1p(|c) is export { invoke(121, |c) }
+#| Absolute value (export tag C<:math>).
 our sub abs(|c) is export(:math) { invoke(122, |c) }
+#| Square root (export tag C<:math>).
 our sub sqrt(|c) is export(:math) { invoke(123, |c) }
+#| Exponential (export tag C<:math>).
 our sub exp(|c) is export(:math) { invoke(124, |c) }
+#| Natural logarithm (export tag C<:math>).
 our sub log(|c) is export(:math) { invoke(125, |c) }
+#| log(1 + x), accurate for small x.
 our sub log1p(|c) is export { invoke(126, |c) }
+#| exp(x) - 1, accurate for small x.
 our sub expm1(|c) is export { invoke(127, |c) }
+#| Largest integer not above x.
 our sub floor(|c) is export { invoke(128, |c) }
+#| Smallest integer not below x.
 our sub ceiling(|c) is export { invoke(129, |c) }
 # END GENERATED FUNCTIONS

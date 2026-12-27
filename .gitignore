@@ -1,0 +1,6 @@
+build/
+.precomp/
+resources/libraries/*.so
+resources/libraries/*.dylib
+resources/libraries/*.dll
+.cache/
