@@ -443,42 +443,63 @@ our class MathVector does VectorLike does Positional does Iterable is export {
         my $scaled = mv(@abs.map({ ($_ / $max) ** $pv })).sum.to_scalar;
         mv($max * ($scaled ** (1 / $pv)))
     }
-    #| Cumulative sum. NA/NaN poison later entries unless :na_rm, which repeats the running total.
+    #| Cumulative sum, each entry correctly rounded. NA/NaN poison later entries unless :na_rm, which repeats the running total.
     method cumsum(:$na_rm = False) {
         my $remove = flag($na_rm, 'na_rm');
+        my @x = self.to_list;
+        my @values;
+        for @x -> $x {
+            if $x !~~ Missing && !$x.isNaN { @values.push($x) }
+            elsif !$remove { last }
+        }
+        my @totals = exact-cumsum(@values);
         my @out;
-        my $acc = 0e0;
+        my $used = 0;
+        my $total = 0e0;
         my $poison = Any;
-        for self.to_list -> $x {
+        for @x -> $x {
             if $x ~~ Missing || $x.isNaN {
-                if $remove { @out.push($acc); next }
+                if $remove { @out.push($total); next }
                 $poison = $x unless $poison.defined && $poison ~~ Missing;
                 @out.push($poison);
             } elsif $poison.defined {
                 @out.push($poison);
             } else {
-                $acc += $x;
-                @out.push($acc);
+                $total = @totals[$used++];
+                @out.push($total);
             }
         }
         mv(@out)
     }
-    #| Cumulative product, with the same missing-value rules as cumsum.
+    #| Cumulative product, with the same missing-value rules as cumsum. Intermediate products cannot overflow or underflow.
     method cumprod(:$na_rm = False) {
         my $remove = flag($na_rm, 'na_rm');
         my @out;
-        my $acc = 1e0;
+        # The product so far is $mantissa * 2 ** $exponent.
+        my $mantissa = 1e0;
+        my Int $exponent = 0;
+        my $total = 1e0;
         my $poison = Any;
         for self.to_list -> $x {
             if $x ~~ Missing || $x.isNaN {
-                if $remove { @out.push($acc); next }
+                if $remove { @out.push($total); next }
                 $poison = $x unless $poison.defined && $poison ~~ Missing;
                 @out.push($poison);
             } elsif $poison.defined {
                 @out.push($poison);
             } else {
-                $acc *= $x;
-                @out.push($acc);
+                # Zero and Inf have no exponent; IEEE multiplication handles them.
+                my $shift = $x == 0 || $x.abs == Inf ?? 0 !! rkm_exponent($x);
+                $mantissa *= rkm_scalbn($x, -$shift);
+                $exponent += $shift;
+                if $mantissa != 0 && $mantissa.abs != Inf && !$mantissa.isNaN {
+                    my $carry = rkm_exponent($mantissa);
+                    $mantissa = rkm_scalbn($mantissa, -$carry);
+                    $exponent += $carry;
+                }
+                # Past +-5000 the result is Inf or 0 either way; clamp to int32.
+                $total = rkm_scalbn($mantissa, ($exponent min 5000) max -5000);
+                @out.push($total);
             }
         }
         mv(@out)
@@ -1409,7 +1430,10 @@ sub reduction($input,$name,%o) {
         return mv(-Inf) unless @x;
         my $max=@x.max;
         return mv($max) if $max.abs==Inf;
-        return mv($max+@x.map({($_-$max).exp}).sum.log);
+        # Leave one maximum out, so that log1p keeps terms far below 1.
+        my @rest=@x.clone; @rest.splice(@rest.first(* == $max, :k),1);
+        my $rest=mv(@rest.map({($_-$max).exp}).List).sum.to_scalar;
+        return mv($max+log1pexp($rest.log).to_scalar);
     }
     my %op=sum=>0,mean=>1,min=>2,max=>3,var=>4,sd=>5;
     return mv(NA) if ($name eq 'var'||$name eq 'sd') && @x.elems < 2;
@@ -1903,6 +1927,15 @@ our sub include_dir() is export {
     })
 }
 
+#| Correctly rounded running totals of a list of non-NaN Nums.
+sub exact-cumsum(@values) {
+    return () unless @values;
+    my ($data,$out)=(allocated(num64,@values.elems),allocated(num64,@values.elems));
+    for @values.kv -> $i,$x { $data[$i]=$x }
+    invalid(rkm_last_error()) unless rkm_cumsum(@values.elems,$data,$out);
+    (^@values.elems).map({$out[$_]}).List
+}
+
 #| Element-wise operator implementation with recycling, NA propagation, three-valued logic and in-place targets. Division follows IEEE rules (1/0 is Inf, 0/0 is NaN).
 sub binary($a,$b,$operator) {
     guard();
@@ -1916,6 +1949,9 @@ sub binary($a,$b,$operator) {
             my $uu=$u ~~ Missing || $u.isNaN; my $vv=$v ~~ Missing || $v.isNaN;
             if $operator eq '&' { (!$uu && !$u)||(!$vv && !$v) ?? 0 !! $uu||$vv ?? NA !! 1 }
             else { (!$uu && $u)||(!$vv && $v) ?? 1 !! $uu||$vv ?? NA !! 0 }
+        } elsif $operator eq '**' && (($u !~~ Missing && $u == 1) || ($v !~~ Missing && $v == 0)) {
+            # As in R: 1 ** NA and NA ** 0 are 1, whatever the unknown value is.
+            1e0
         } elsif $unknown { NA }
         elsif $operator eq any(<lt le gt ge eq ne>) && ($u.isNaN||$v.isNaN) { NA }
         else {

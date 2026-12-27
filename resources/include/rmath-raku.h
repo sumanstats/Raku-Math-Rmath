@@ -31,6 +31,7 @@ int rkm_rng_jump(RkmRng *,int substream);
 int rkm_eval(int operation,size_t length,int arity,const double *arguments,
              int lower_tail,int log_probability,RkmRng *,double *out);
 int rkm_multinom(size_t draws,int size,int categories,const double *prob,RkmRng *,double *out);
+int rkm_cumsum(size_t length,const double *,double *out);
 double rkm_reduce(int operation,size_t length,const double *,const uint8_t *valid);
 int rkm_order(size_t length,const double *,const uint8_t *valid,
               int missing_placement,int decreasing,int64_t *out);

@@ -52,6 +52,7 @@ R 4.6.2 Mathlib C sources and a thin language-neutral C ABI bridge.
 │   ├── update-usage.raku         # Regenerates or checks (--check) USAGE.md argument tables
 │   ├── update-readme.raku        # Regenerates or checks README.md from README.rakudoc
 │   ├── r-reference.R             # Regenerates t/r-reference.tsv using R 4.6.2
+│   └── r-arithmetic.R            # Regenerates t/r-arithmetic.tsv (operators and summaries) using R
 └── t/
     ├── 01-api.rakutest           # Exports, calling conventions, reference fixtures
     ├── 02-vectors.rakutest       # MathVector arithmetic, views, NA/NaN, summaries, sorting
@@ -65,7 +66,8 @@ R 4.6.2 Mathlib C sources and a thin language-neutral C ABI bridge.
     │                             #   verifies 100% public-function example coverage
     ├── 09-r-4.6.2-conformance.rakutest # 86+ exact R 4.6.2 reference checks + live RMATH_RSCRIPT
     ├── 10-adversarial-invariants.rakutest # Numerical invariants, state and C ABI abuse
-    └── 11-regressions.rakutest   # One test per fixed defect
+    ├── 11-regressions.rakutest   # One test per fixed defect
+    └── 12-arithmetic.rakutest    # Operators and summaries on edge values vs R
 ```
 
 ## 2. How to contribute
@@ -158,7 +160,7 @@ ecosystem (`zef:sumankhanal` via `fez`):
    ```sh
    RMATH_RSCRIPT=/path/to/R-4.6.2/bin/Rscript raku tools/test.raku
    ```
-   Confirm every test file (`01` through `11`, including all `README.md`, `USAGE.md`, and `API.md` example blocks and 100% public-function coverage) passes with zero failures.
+   Confirm every test file (`01` through `12`, including all `README.md`, `USAGE.md`, and `API.md` example blocks and 100% public-function coverage) passes with zero failures.
 
 4. **Check formatting, hygiene, and Git status:**
    ```sh

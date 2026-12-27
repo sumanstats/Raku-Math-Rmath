@@ -1,0 +1,92 @@
+# Author: Dr Suman Khanal
+# Element-wise operators and summaries compared with R (tools/r-arithmetic.R).
+use v6.d;
+use Test;
+use Math::Rmath;
+
+sub value(Str $s) {
+    given $s { when 'NA' { NA }; when 'NaN' { NaN }; when 'Inf' { Inf }; when '-Inf' { -Inf }
+               when '-0' { -0e0 }; default { $s.Num } }
+}
+sub vec(Str $s) { mv($s eq '' ?? () !! $s.split(',').map(&value).List) }
+
+sub same($got, $want, $tolerance) {
+    return $got === NA if $want === NA;
+    return False if $got === NA;
+    return $got.isNaN if $want.isNaN;
+    return False if $got.isNaN;
+    # Str keeps the sign of zero apart ("0" or "-0").
+    return $got == 0 && $got.Num.Str eq $want.Num.Str if $want == 0 && $tolerance == 0;
+    return $got == $want if $want == Inf || $want == -Inf || $tolerance == 0;
+    ($got - $want).abs <= $tolerance * $want.abs
+}
+
+my %operator =
+    '+' => &infix:<+>, '-' => &infix:<->, '*' => &infix:<*>, '/' => &infix:</>,
+    '**' => &infix:<**>, '%' => &infix:<%>, '<' => &infix:«<», '<=' => &infix:«<=»,
+    '>' => &infix:«>», '>=' => &infix:«>=», '==' => &infix:<==>, '!=' => &infix:<!=>,
+    '&' => &infix:<+&>, '|' => &infix:<+|>;
+
+sub missing($v) { $v === NA || ($v ~~ Num && $v.isNaN) }
+
+# When NA meets NaN, R's answer (NA or NaN) depends on the platform and on
+# the function. This module has its own rule, so either one is accepted.
+sub either-missing(@inputs, $got, $want) {
+    return False unless missing($got) && missing($want);
+    # NaN input with no NA: this module answers NaN even where R answers NA.
+    so @inputs.first({ $_ === NA }, :k).defined || $want === NA
+}
+
+for $?FILE.IO.sibling('r-arithmetic.tsv').lines.grep({ !.starts-with('#') }) -> $line {
+    my ($fn, $a, $b, $e) = $line.split("\t");
+    my ($x, $y) = vec($a), vec($b);
+    my @want = vec($e).list;
+    my $got = do given $fn {
+        when %operator{$_}:exists { %operator{$_}($x, $y) }
+        when 'cumsum' { $x.cumsum }
+        when 'cumprod' { $x.cumprod }
+        when 'diff' { $x.diff }
+        when 'quantile' { $x.quantile }
+        when 'fivenum' { $x.fivenum }
+        when .starts-with('cor.') { mv(cor($x, $y, :method(.substr(4)))) }
+        default { $x."$_"() }
+    };
+    # Exact results are required, except where R itself rounds more than once.
+    my $tolerance = $fn eq '**' ?? 1e-15
+        !! (%operator{$fn}:exists) || $fn eq 'cumsum' ?? 0 !! 1e-14;
+    my @got = $got.list;
+    # The values that result $i was computed from.
+    my &inputs = -> $i { %operator{$fn}:exists ?? ($x.at($i), $y.at($i)) !! $x.list };
+    my @bad = (^(@got.elems max @want.elems)).grep({
+        $_ >= @got || $_ >= @want ||
+            !(either-missing(inputs($_), @got[$_], @want[$_]) || same(@got[$_], @want[$_], $tolerance)) });
+    ok !@bad, "$fn matches R" ~ (%operator{$fn}:exists ?? '' !! " for ($a)");
+    for @bad.head(6) -> $i {
+        my $input = %operator{$fn}:exists ?? "{$x.at($i)} $fn {$y.at($i)}" !! "element $i";
+        diag "$input: got {(@got[$i] // 'nothing').Str}, R gives {(@want[$i] // 'nothing').Str}";
+    }
+    diag "{@bad.elems} mismatches" if @bad > 6;
+}
+# x * 0 is 0 for finite x, and NaN only for infinite or NaN x (IEEE 754 and R).
+{
+    my $x = mv(9, 20, NaN, 3, 7, NA, 8, Inf);
+    is ($x * 0).list.map(*.Str).join(' '), '0 0 NaN 0 0 NA 0 NaN', 'x * 0';
+    is ($x / 0).list.map(*.Str).join(' '), 'Inf Inf NaN Inf Inf NA Inf Inf', 'x / 0';
+}
+
+# Exact values where R rounds more than once or overflows.
+is (mv(1e0 / 3e0) ** 3).at(0), 0.037037037037037035e0 - 2e0 ** -57, 'pow is correctly rounded';
+is-approx var(mv(1e15 + 1, 1e15 + 2, 1e15 + 4)).at(0), 7e0 / 3e0, 'variance with a large offset',
+    :rel-tol(1e-15);
+ok sd(mv(1e200, 2e200, 4e200)).at(0) < Inf, 'sd of huge values stays finite';
+is fivenum(mv(1e308, 1e308, -1e308)).at(4), 1e308, 'fivenum does not overflow';
+ok cor(mv(1, 1, 1), mv(1, 2, 3)).at(0).isNaN, 'correlation with a constant is NaN';
+
+# Accuracy of cumulative and log-space sums.
+is mv(1e16, 1, 1, -1e16).cumsum.at(3), 2e0, 'cumsum keeps small terms';
+is-deeply mv(1e308, 1e308, -1e308, NA, 1).cumsum(:na_rm).list, (1e308, Inf, 1e308, 1e308, 1e308),
+    'cumsum recovers from overflow with missing values removed';
+is-deeply mv(2, 0, -3).cumprod.list.map(*.Str).join(' '), '2 0 -0', 'cumprod keeps signed zero';
+is logspace_sum(mv(0, -40)).at(0), (-40e0).exp, 'logspace_sum keeps a tiny second term';
+is logspace_sum(mv(5, 5)).at(0), 5e0 + 2e0.log, 'logspace_sum of equal terms';
+done-testing;

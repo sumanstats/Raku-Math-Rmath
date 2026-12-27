@@ -305,6 +305,24 @@ typedef struct {size_t length; const double *data; const uint8_t *valid;} MathVe
 static double mv_value(MathVector *v,size_t i) { return v->data[i]; }
 static int mv_valid(MathVector *v,size_t i) { return v->valid[i]!=0; }
 #include "reductions.h"
+/* out[i] is the correctly rounded sum of data[0..i]. A prefix that overflows
+ * does not stop later prefixes from returning to the finite range. */
+RK_API int rkm_cumsum(size_t n,const double *data,double *out) {
+    if(n&&(!data||!out)) {
+        snprintf(rkm_error,sizeof rkm_error,"Invalid native cumulative sum arguments");
+        return 0;
+    }
+    MVExactSum sum={0};
+    for(size_t i=0;i<n;i++) {
+        if(isnan(data[i])) {
+            snprintf(rkm_error,sizeof rkm_error,"Cumulative sum input must not contain NaN");
+            return 0;
+        }
+        mv_exact_add(&sum,data[i]);
+        out[i]=mv_exact_finish(&sum,1);
+    }
+    return 1;
+}
 RK_API double rkm_reduce(int op,size_t n,const double *data,const uint8_t *valid) {
     if(op<0||op>5||(n&&(!data||!valid))) return NAN;
     MVExactSum sum={0}; size_t count=0; double magnitude=0, result=op==2?INFINITY:-INFINITY;

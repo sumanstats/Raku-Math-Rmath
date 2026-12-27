@@ -60,6 +60,8 @@ sub rkm_rng_callbacks(Pointer, &uniform (--> num64), &normal (--> num64))
 #| Evaluate registry operation op for n rows of arity doubles. Arguments: op, n, arity, args, lower_tail, log_p, rng (null unless random), out. Returns 0 on failure.
 sub rkm_eval(int32, size_t, int32, CArray[num64], int32, int32, Pointer, CArray[num64] --> int32)
     is native(&library) is export { * }
+#| Exact prefix sums of n non-NaN values into out; 0 on failure.
+sub rkm_cumsum(size_t, CArray[num64], CArray[num64] --> int32) is native(&library) is export { * }
 #| Exact reduction: 0 sum, 1 mean, 2 min, 3 max, 4 variance, 5 standard deviation.
 sub rkm_reduce(int32, size_t, CArray[num64], CArray[uint8] --> num64) is native(&library) is export { * }
 #| n multinomial draws; out receives n * categories values.

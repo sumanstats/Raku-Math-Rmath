@@ -1,5 +1,13 @@
 Revision history for Raku Math::Rmath (Author: Dr Suman Khanal)
 
+Unreleased
+    Fixed: 1 ** NA and NA ** 0 returned NA; they now give 1 as in R.
+    Fixed: cumsum() lost small terms and stayed Inf after an intermediate
+    overflow; each entry is now the correctly rounded sum.
+    Fixed: cumprod() could overflow or underflow in intermediate steps.
+    Fixed: logspace_sum() dropped terms far smaller than the largest one.
+    Added element-wise and summary tests against R.
+
 0.81  2026-12-27
     Fixed: element-wise division by zero returned NA; it now gives Inf, -Inf
     or NaN as in R (this also affects scale/zscore of constant vectors).
