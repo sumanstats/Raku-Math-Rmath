@@ -181,9 +181,13 @@ ecosystem (`zef:sumankhanal` via `fez`):
 
 7. **Validate and upload with `fez`:**
    ```sh
-   fez checkbuild
+   fez review
    fez upload
    ```
+   Run both from the top folder (the one with `META6.json`). `fez review`
+   checks the distribution and lists the files to be packaged. `fez` takes
+   files from the folder, not from Git, and leaves out what `.gitignore` lists,
+   so read that list before uploading.
    (Run `fez login` once if you are not already authenticated as `sumankhanal`.)
 
 8. **Tag the release in Git:**

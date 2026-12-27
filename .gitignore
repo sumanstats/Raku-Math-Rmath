@@ -4,3 +4,8 @@ resources/libraries/*.so
 resources/libraries/*.dylib
 resources/libraries/*.dll
 .cache/
+
+# Not part of the distribution (fez leaves out what is listed here)
+.agents/
+.replit
+.local/
