@@ -951,7 +951,7 @@ Review API/DESIGN/USAGE descriptions of any intentional behavior change.
 You may edit `Changes` manually. Keep user-visible additions, fixes,
 compatibility changes and any RNG replay impact under **Unreleased** while
 developing, then move them under the actual version/date for release.
-For example, the next decimal release after 0.81 could be **0.82**.
+For example, the next decimal release after 0.82 could be **0.83**.
 
 | Location | Release update |
 | --- | --- |
@@ -981,10 +981,10 @@ same-version development, and give a new distributable release a new version.
 Editing a checkout alone does not update an installed module.
 
 Restart programs using the old module. After actually creating/installing
-version 0.82, confirm that exact version rather than accidentally testing 0.81:
+version 0.83, confirm that exact version rather than accidentally testing 0.82:
 
 ```sh
-raku -e 'use Math::Rmath:ver<0.82>; say Math::Rmath::VERSION'
+raku -e 'use Math::Rmath:ver<0.83>; say Math::Rmath::VERSION'
 ```
 
 For installation checks without touching your normal repository, choose a

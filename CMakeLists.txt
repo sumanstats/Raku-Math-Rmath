@@ -1,6 +1,6 @@
 # Math::Rmath for Raku native build — Author: Dr Suman Khanal
 cmake_minimum_required(VERSION 3.20)
-project(MathRmathRaku VERSION 0.82 LANGUAGES C)
+project(MathRmathRaku VERSION 0.83 LANGUAGES C)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 if(NOT CMAKE_C_COMPILER_ID MATCHES "GNU|Clang|AppleClang")

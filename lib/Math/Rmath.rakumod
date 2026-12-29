@@ -76,7 +76,7 @@ Then run C<raku tools/build.raku> and C<raku tools/test.raku>. See C<CONTRIBUTIO
 =end pod
 
 # Distribution version. Keep equal to META6.json and CMakeLists.txt.
-our constant VERSION = '0.82';
+our constant VERSION = '0.83';
 #| Base exception for every error this module raises deliberately: bad arguments, bad lengths, unknown names and native failures. Read .message.
 our class X::Rmath::InvalidArgument is Exception is export {
     has Str $.message;
