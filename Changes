@@ -13,6 +13,9 @@ Revision history for Raku Math::Rmath (Author: Dr Suman Khanal)
       the far tail, and its median was not exactly 0.
     - pt(NaN, :ncp) returned 1, and df(Inf, :ncp) returned NaN instead of 0.
     - Noncentral qt() never returned for a vanishingly small df.
+    - signif() with huge digits, and psigamma() with a NaN derivative, gave
+      different answers on different processors.
+    - qnbinom() never returned for a vanishingly small prob or a huge mu.
     - R's numerical warnings were printed to standard output; they now go to
       standard error.
 

@@ -57,7 +57,7 @@ static double rkm_dispatch(int op,const double *a,int lt,int lp) {
  case 51: return rhyper(a[0],a[1],a[2]);
  case 52: return dnbinom(a[0],a[1],a[2],lp);
  case 53: return pnbinom(a[0],a[1],a[2],lt,lp);
- case 54: return qnbinom(a[0],a[1],a[2],lt,lp);
+ case 54: return rk_qnbinom(a[0],a[1],a[2],lt,lp);
  case 55: return rnbinom(a[0],a[1]);
  case 56: return dpois(a[0],a[1],lp);
  case 57: return ppois(a[0],a[1],lt,lp);
@@ -94,7 +94,7 @@ static double rkm_dispatch(int op,const double *a,int lt,int lp) {
  case 88: return rk_qnt(a[0],a[1],a[2],lt,lp);
  case 89: return dnbinom_mu(a[0],a[1],a[2],lp);
  case 90: return pnbinom_mu(a[0],a[1],a[2],lt,lp);
- case 91: return qnbinom_mu(a[0],a[1],a[2],lt,lp);
+ case 91: return rk_qnbinom_mu(a[0],a[1],a[2],lt,lp);
  case 92: return rnbinom_mu(a[0],a[1]);
  case 93: return ptukey(a[0],a[1],a[2],a[3],lt,lp);
  case 94: return qtukey(a[0],a[1],a[2],a[3],lt,lp);
@@ -102,7 +102,7 @@ static double rkm_dispatch(int op,const double *a,int lt,int lp) {
  case 96: return lgammafn(a[0]);
  case 97: return digamma(a[0]);
  case 98: return trigamma(a[0]);
- case 99: return psigamma(a[0],a[1]);
+ case 99: return rk_psigamma(a[0],a[1]);
  case 100: return beta(a[0],a[1]);
  case 101: return lbeta(a[0],a[1]);
  case 102: return choose(a[0],a[1]);
@@ -112,7 +112,7 @@ static double rkm_dispatch(int op,const double *a,int lt,int lp) {
  case 106: return bessel_k(a[0],a[1],a[2]);
  case 107: return bessel_y(a[0],a[1]);
  case 108: return fround(a[0],a[1]);
- case 109: return fprec(a[0],a[1]);
+ case 109: return rk_signif(a[0],a[1]);
  case 110: return ftrunc(a[0]);
  case 111: return sign(a[0]);
  case 112: return rk_sinpi(a[0]);

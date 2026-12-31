@@ -38,6 +38,32 @@ static double rk_qt(double p,double df,int lower,int logp) {
     return t;
 }
 
+/* Arguments that C would convert to an integer out of range, which gives a
+ * different answer on each processor. */
+static double rk_signif(double x,double digits) {
+    return digits>22 && isfinite(digits) && !isnan(x) ? x : fprec(x,digits);
+}
+static double rk_psigamma(double x,double deriv) {
+    return isnan(x) || isnan(deriv) ? x+deriv : psigamma(x,deriv);
+}
+
+/* For a vanishing prob the quantile search of qnbinom() never ends, while
+ * X * prob / (1 - prob) is a gamma variable to double precision. */
+static double rk_qnbinom(double p,double size,double prob,int lower,int logp) {
+    if(prob>0 && prob<1e-17 && size>0 && isfinite(size)) {
+        double y=qgamma(p,size,1,lower,logp)/prob;
+        if(y>1e20) return y;
+    }
+    return qnbinom(p,size,prob,lower,logp);
+}
+static double rk_qnbinom_mu(double p,double size,double mu,int lower,int logp) {
+    if(size>0 && isfinite(size) && isfinite(mu) && size/(size+mu)<1e-17) {
+        double y=qgamma(p,size,1,lower,logp)*(mu/size);
+        if(y>1e20) return y;
+    }
+    return qnbinom_mu(p,size,mu,lower,logp);
+}
+
 /* log of a sum of positive terms given as logarithms. */
 typedef struct { double top,sum; } LogSum;
 static void log_add(LogSum *s,double x) {

@@ -168,4 +168,30 @@ subtest 'sinpi, cospi and tanpi near their zeros and poles' => {
     dt(1, :df(1e-300), :ncp(1));
     ok now - $start < 5, 'noncentral t with a vanishing df returns promptly';
 }
+{
+    # A float-to-integer conversion in C that is platform-dependent.
+    is signif(123.456e0, :digits(1e300)).at(0), 123.456e0, 'signif keeps x for huge digits';
+    ok psigamma(.5e0, :deriv(NaN)).at(0).isNaN, 'psigamma with a NaN derivative is NaN';
+}
+{
+    # R's quantile search never ends here. X * prob tends to a gamma variable.
+    # A child process, so that a hang fails the test instead of stalling it.
+    my $code = q:to/CODE/;
+        use Math::Rmath;
+        my $g = qgamma(.01e0, :shape(7)).at(0);
+        for qnbinom(.01e0, :size(7), :prob(1e-300)).at(0) * 1e-300,
+            qnbinom(.01e0, :size(7), :mu(7e300)).at(0) * 1e-300 -> $scaled {
+            print (($scaled - $g).abs <= 1e-12 * $g) ?? 'y' !! 'n';
+        }
+        CODE
+    my @include = $*REPO.repo-chain.grep(CompUnit::Repository::FileSystem).map({ '-I' ~ .prefix });
+    my $proc = Proc::Async.new($*EXECUTABLE.absolute, |@include, '-e', $code);
+    my $out = '';
+    $proc.stdout.tap({ $out ~= $_ });
+    $proc.stderr.tap(-> $ { });
+    my $done = $proc.start;
+    await Promise.anyof($done, Promise.in(60));
+    $proc.kill(SIGKILL) unless $done;
+    is $out, 'yy', 'negative binomial quantiles with a vanishing prob';
+}
 done-testing;
