@@ -115,9 +115,9 @@ static double rkm_dispatch(int op,const double *a,int lt,int lp) {
  case 109: return fprec(a[0],a[1]);
  case 110: return ftrunc(a[0]);
  case 111: return sign(a[0]);
- case 112: return sinpi(a[0]);
- case 113: return cospi(a[0]);
- case 114: return Rtanpi(a[0]);
+ case 112: return rk_sinpi(a[0]);
+ case 113: return rk_cospi(a[0]);
+ case 114: return rk_tanpi(a[0]);
  case 115: return log1pmx(a[0]);
  case 116: return log1pexp(a[0]);
  case 117: return log1mexp(a[0]);

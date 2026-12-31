@@ -4,6 +4,14 @@ Revision history for Raku Math::Rmath (Author: Dr Suman Khanal)
     Fixed: installation failed on some Windows systems because two tests of
     ** expected more precision than the C math library there provides. The
     precision of ** depends on that library.
+    Fixed: cor() and cov() lost accuracy when the spread of the data was tiny
+    compared with its size (correlations could be wrong by several percent).
+    Fixed: scale() rounded the mean before centring.
+    Fixed: dot() rounded each product before adding, so cancelling products
+    could give 0 instead of the true value. It is now correctly rounded.
+    Fixed: norm(p) threw an underflow error for large p.
+    Fixed: sinpi(), cospi() and tanpi() lost digits near their zeros and poles.
+    Added accuracy tests of extreme cases against high-precision references.
 
 0.82  2026-12-27
     Fixed: % could give wrong remainders on macOS and Windows (1 % 0.1 gave 0).

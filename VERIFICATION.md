@@ -46,3 +46,19 @@ complete USAGE argument reference. They verify generated-table freshness, all
 and the presence of all 137 module-defined public free-function names.
 These complement the initial 1,170 runtime assertions above. This update did
 not change the mathematical implementation or native ABI.
+
+## Accuracy of extreme cases
+
+`t/13-accuracy.rakutest` compares the module with values computed by
+`tools/accuracy-reference.py`: mpmath at 60 or more digits for most rows, and
+SciPy for the noncentral t and F distributions and the studentized range, which
+are therefore checked less tightly (up to 1e-7). Mathematica was not used.
+The reference cases are a sample of tails and extreme parameters, not a proof
+of accuracy over the whole domain. Random number generators are not covered.
+
+Next to a zero of `besselJ`, `qlogis`, `lgamma` and `digamma` the module, like
+R, keeps a small absolute error but few correct relative digits.
+
+Set `RMATH_STRICT_ACCURACY=1` to apply every stored tolerance. Without it the
+distribution and special functions are allowed a relative error of 1e-10,
+because C math libraries differ.

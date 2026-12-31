@@ -10,6 +10,9 @@ on:
 jobs:
   native:
     runs-on: ${{ inputs.os }}
+    env:
+      # Math libraries differ; hold only Linux to the exact accuracy tolerances.
+      RMATH_STRICT_ACCURACY: ${{ inputs.os == 'ubuntu-latest' && '1' || '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: Raku/setup-raku@v1

@@ -103,4 +103,53 @@ subtest 'remainder is exact on every platform' => {
     ok 0 <= $tiny < 1e-300, 'huge quotient stays below the divisor';
 };
 
+subtest 'correlation and covariance of nearly constant data' => {
+    my $x = mv(1e15 + 1, 1e15 + 2, 1e15 + 4);
+    is-approx cor($x, mv(1, 2, 4)).at(0), 1e0, 'large offset', :rel-tol(1e-14);
+    my $e = 2e0 ** -52;
+    is-approx cor(mv(1, 1 + $e, 1 + 2 * $e, 1), mv(1, 2, 3, 4)).at(0), 1e0 / 55e0.sqrt,
+        'spread of one unit in the last place', :rel-tol(1e-14);
+    is-approx cov($x, mv(1, 2, 4)).at(0), 7e0 / 3e0, 'covariance', :rel-tol(1e-15);
+};
+
+subtest 'scale centres exactly' => {
+    my $z = mv(1e16, 1, -1e16, 3, 7).scale;
+    is-approx $z.at(1), -1.697056274847714e-16, 'small value among large ones', :rel-tol(1e-13);
+    my $v = mv(1, 2, 3).inplace;
+    is $v.scale.to_list, (-1e0, 0e0, 1e0), 'in-place result';
+    is $v.to_list, (-1e0, 0e0, 1e0), 'in-place receiver';
+    my @gap = mv(1, NA, 3).scale(:na_rm).to_list;
+    ok @gap[1] === NA && @gap[0] < 0 < @gap[2], 'NA is kept';
+};
+
+subtest 'dot is correctly rounded' => {
+    is dot(mv(1e8 + 1, -1e8), mv(1e8 - 1, 1e8)).at(0), -1e0, 'cancelling products';
+    is dot(mv(1 + 2e0 ** -30, -1), mv(1 - 2e0 ** -30, 1)).at(0), -(2e0 ** -60), 'low product bits';
+    is dot(mv(1e200, 1e200), mv(1e200, -1e200)).at(0), 0e0, 'overflowing products that cancel';
+    is dot(mv(1e200), mv(1e200)).at(0), Inf, 'overflow';
+    is dot(mv(5e-324, 5e-324), mv(0.5e0, 0.5e0)).at(0), 5e-324, 'halves of the smallest number';
+    is dot(mv(1, 2, 3, 4), mv(1, 10)).at(0), 64e0, 'recycling';
+    is dot(mv(), mv()).at(0), 0e0, 'empty';
+    ok dot(mv(1, NA), mv(1, 1)).at(0) === NA, 'NA';
+    ok dot(mv(Inf, 1), mv(0, 1)).at(0).isNaN, 'Inf * 0';
+    my $v = mv(1, 2).inplace;
+    is $v.dot(mv(3, 4)).at(0), 11e0, 'in-place result';
+    is $v.to_list, (1e0, 2e0), 'in-place receiver is unchanged';
+    dies-ok { dot(mv(1, 2, 3), mv(1, 2)) }, 'lengths must recycle';
+};
+
+subtest 'norm with a large order does not underflow' => {
+    is-approx mv(1, 1e-9, -3).norm(1000).at(0), 3e0, 'p = 1000', :rel-tol(1e-12);
+};
+
+subtest 'sinpi, cospi and tanpi near their zeros and poles' => {
+    is-approx sinpi(1.0000000001e0).at(0), -3.1415929135263347e-10, 'sinpi', :rel-tol(1e-12);
+    is-approx cospi(0.4999999999e0).at(0), 3.1415929135263347e-10, 'cospi', :rel-tol(1e-12);
+    is-approx tanpi(0.4999999999e0).at(0), 3183098598.467148e0, 'tanpi', :rel-tol(1e-12);
+    is sinpi(1e0).at(0), 0e0, 'exact zero';
+    is cospi(2.5e0).at(0), 0e0, 'exact half';
+    is tanpi(1.25e0).at(0), 1e0, 'exact quarter';
+    ok tanpi(0.5e0).at(0).isNaN, 'pole';
+};
+
 done-testing;

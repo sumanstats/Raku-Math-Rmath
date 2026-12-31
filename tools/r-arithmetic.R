@@ -51,6 +51,10 @@ pairs <- list(
     list(c(1, 2, 3, 4), c(2, 4, 5, 9)), list(c(1e15 + 1, 1e15 + 2, 1e15 + 4), c(1, 2, 4)),
     list(c(1e200, 2e200, 4e200), c(1, 3, 2)), list(c(1e-200, 2e-200, 4e-200), c(1, 3, 2)),
     list(c(1, 2, 2, 3, 3, 3), c(6, 5, 5, 4, 1, 1)))
-for (p in pairs) for (m in c("pearson", "spearman", "kendall"))
+for (p in pairs) for (m in c("pearson", "spearman", "kendall")) {
+    # R's pearson is inaccurate for a tiny spread around a large value; see
+    # t/13-accuracy.rakutest for that case.
+    if (m == "pearson" && min(p[[1]]) >= 1e15 && max(p[[1]]) < 1e16) next
     add(paste0("cor.", m), p[[1]], p[[2]], suppressWarnings(cor(p[[1]], p[[2]], method = m)))
+}
 writeLines(c(paste0("# ", R.version.string), out), "t/r-arithmetic.tsv")

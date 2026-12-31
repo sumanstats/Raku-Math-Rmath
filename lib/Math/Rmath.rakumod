@@ -423,10 +423,17 @@ our class MathVector does VectorLike does Positional does Iterable is export {
         my $fill = vector($value).to_scalar;
         mv(self.to_list.map({$_ ~~ Missing || $_.isNaN ?? $fill !! $_}))
     }
-    #| Inner product with $other. Never modifies the receiver, even when it is marked in-place.
+    #| Correctly rounded inner product with $other. Never modifies the receiver, even when it is marked in-place.
     method dot($other) {
+        my $y = vector($other);
         # Copy first: a reduction must never write into an in-place receiver.
-        (self.copy * $other).sum
+        # Multiplying also validates recycling and applies the missing-value rules.
+        my $products = self.copy * $y;
+        my @x = self.to_list;
+        my @y = $y.to_list;
+        return $products.sum unless $products.length &&
+            all-finite(@x) && all-finite(@y);
+        mv(exact-dot(@x, @y))
     }
     #| p-norm (default 2; Inf gives the maximum absolute value), scaled to avoid overflow.
     method norm($p = 2) {
@@ -440,7 +447,9 @@ our class MathVector does VectorLike does Positional does Iterable is export {
         my $max = @abs.max;
         return mv($max) if $pv == Inf || $max == 0 || $max == Inf;
         return mv(@abs).sum if $pv == 1;
-        my $scaled = mv(@abs.map({ ($_ / $max) ** $pv })).sum.to_scalar;
+        # rkm_power, because Raku's ** throws on underflow.
+        my $scaled-terms = @abs.map({ rkm_power(($_ / $max).Num, $pv) });
+        my $scaled = mv($scaled-terms.List).sum.to_scalar;
         mv($max * ($scaled ** (1 / $pv)))
     }
     #| Cumulative sum, each entry correctly rounded. NA/NaN poison later entries unless :na_rm, which repeats the running total.
@@ -520,11 +529,22 @@ our class MathVector does VectorLike does Positional does Iterable is export {
         my $s = flag($scale, 'scale');
         my $r = flag($na_rm, 'na_rm');
         my $v = self;
-        $v = $v - $v.mean(:na_rm($r)) if $c;
-        if $s {
-            my $sd = self.sd(:na_rm($r));
-            $v = $v / $sd;
+        # Before centring, which overwrites an in-place vector.
+        my $sd = $s ?? self.sd(:na_rm($r)) !! Any;
+        if $c {
+            my @x = self.to_list;
+            my @known = @x.grep({ $_ !~~ Missing && !$_.isNaN });
+            if @known && ($r || @known.elems == @x.elems) && all-finite(@known) {
+                my @deviations = exact-deviations(@known);
+                my $next = 0;
+                my @centred = @x.map({ $_ ~~ Missing || $_.isNaN ?? $_ !! @deviations[$next++] });
+                $v = self.is-inplace ?? self.set(indices => [^@x.elems], values => mv(@centred.List))
+                    !! mv(@centred.List);
+            } else {
+                $v = $v - $v.mean(:na_rm($r));
+            }
         }
+        $v = $v / $sd if $s;
         $v
     }
     #| Standard scores: scale with both centering and scaling.
@@ -1546,10 +1566,8 @@ sub pearson-from-pairs(@px, @py) {
     my $ey = rkm_exponent($mag-y.Num);
     my @sx = @px.map({ rkm_scalbn($_.Num, -$ex) });
     my @sy = @py.map({ rkm_scalbn($_.Num, -$ey) });
-    my $mx = mv(@sx).mean.to_scalar;
-    my $my = mv(@sy).mean.to_scalar;
-    my @dx = @sx.map(* - $mx);
-    my @dy = @sy.map(* - $my);
+    my @dx = exact-deviations(@sx);
+    my @dy = exact-deviations(@sy);
     my $sx = @dx.map(*.abs).max;
     my $sy = @dy.map(*.abs).max;
     return mv(NaN) if $sx == 0 || $sy == 0;
@@ -1682,9 +1700,9 @@ sub covariance($a, $b, :$na_rm = False) {
     my $ey = rkm_exponent($mag-y.Num);
     my @sx = $px.map({ rkm_scalbn($_.Num, -$ex) });
     my @sy = $py.map({ rkm_scalbn($_.Num, -$ey) });
-    my $mx = mv(@sx).mean.to_scalar;
-    my $my = mv(@sy).mean.to_scalar;
-    my $sp = mv((^$n).map({ (@sx[$_] - $mx) * (@sy[$_] - $my) })).sum.to_scalar;
+    my @dx = exact-deviations(@sx);
+    my @dy = exact-deviations(@sy);
+    my $sp = mv((^$n).map({ @dx[$_] * @dy[$_] })).sum.to_scalar;
     mv(rkm_scalbn($sp / ($n - 1), $ex + $ey))
 }
 #| Validate options and dispatch to the chosen correlation method.
@@ -1925,6 +1943,76 @@ our sub include_dir() is export {
         }
         $cache.absolute
     })
+}
+
+#| True when there is no NA, NaN or infinity.
+sub all-finite(@values) {
+    !@values.first({ $_ ~~ Missing || $_.isNaN || $_.abs == Inf }, :k).defined
+}
+
+#| Split a finite Num into an Int and a power of two, exactly.
+sub binary-parts($x) {
+    return (0, 0) if $x == 0;
+    my $exponent = rkm_exponent($x.Num) - 53;
+    (rkm_scalbn($x.Num, -$exponent).Int, $exponent)
+}
+
+#| Round $total * 2 ** $exponent to the nearest Num, ties to even.
+sub round-exact(Int $total, Int $exponent) {
+    return 0e0 unless $total;
+    my Int $size = $total.abs;
+    # Keep 53 bits, fewer in the subnormal range.
+    my $drop = ($size.base(2).chars - 53) max (-1074 - $exponent) max 0;
+    my Int $kept = $size +> $drop;
+    if $drop {
+        my Int $rest = $size - ($kept +< $drop);
+        my Int $half = 1 +< ($drop - 1);
+        $kept++ if $rest > $half || ($rest == $half && $kept +& 1);
+    }
+    my $result = rkm_scalbn($kept.Num, $drop + $exponent);
+    $total < 0 ?? -$result !! $result
+}
+
+#| Correctly rounded x - mean(x) for a non-empty list of finite Nums.
+sub exact-deviations(@x) {
+    my @parts = @x.map({ binary-parts($_) });
+    my Int $low = 0;
+    for @parts -> ($mantissa, $exponent) { $low = $exponent if $mantissa && $exponent < $low }
+    my Int @exact = @parts.map(-> ($mantissa, $exponent) {
+        $mantissa ?? $mantissa +< ($exponent - $low) !! 0
+    });
+    my Int $sum = [+] @exact;
+    my Int $n = @x.elems;
+    @exact.map(-> $value {
+        my Int $numerator = $n * $value - $sum;
+        # 120 guard bits, with the last one marking an inexact quotient.
+        my Int $scaled = $numerator.abs +< 120;
+        my Int $quotient = $scaled div $n;
+        $quotient = $quotient +| 1 if $scaled % $n;
+        round-exact($numerator < 0 ?? -$quotient !! $quotient, $low - 120)
+    }).List
+}
+
+#| Correctly rounded inner product of finite Nums, recycled to the longer list.
+#| Every product and the sum are formed exactly as integers, then rounded once.
+sub exact-dot(@x, @y) {
+    my @left = @x.map({ binary-parts($_) });
+    my @right = @y.map({ binary-parts($_) });
+    # $total is in units of 2 ** $low, the smallest exponent seen so far.
+    my Int $total = 0;
+    my Int $low = 0;
+    for ^(@x.elems max @y.elems) -> $i {
+        my ($a, $ea) = @left[$i % @left.elems];
+        my ($b, $eb) = @right[$i % @right.elems];
+        next unless $a && $b;
+        my Int $exponent = $ea + $eb;
+        if $exponent < $low {
+            $total = $total +< ($low - $exponent);
+            $low = $exponent;
+        }
+        $total += ($a * $b) +< ($exponent - $low);
+    }
+    round-exact($total, $low)
 }
 
 #| Correctly rounded running totals of a list of non-NaN Nums.

@@ -254,6 +254,37 @@ static void rkm_wilcox_prepare(double m,double n) {
     double a=fmin(m,n),b=fmax(m,n);
     if(a!=wilcox_m||b!=wilcox_n) { wilcox_free(); wilcox_m=a; wilcox_n=b; }
 }
+/* sin, cos and tan of pi * x. Without a system sinpi, R's standalone sources
+ * evaluate sin(M_PI * x) for |x| up to 1, which loses relative accuracy near the
+ * zeros and poles. Folding the argument to at most 1/4 first is exact. */
+static double rk_sinpi(double x) {
+    if(isnan(x)) return x;
+    if(!isfinite(x)) return NAN;
+    double r=fmod(x,2.);
+    if(r<=-1) r+=2; else if(r>1) r-=2;
+    if(r>0.5) r=1-r; else if(r<-0.5) r=-1-r;
+    if(r==0) return 0;
+    return fabs(r)<=0.25 ? sin(M_PI*r) : copysign(cos(M_PI*(0.5-fabs(r))),r);
+}
+static double rk_cospi(double x) {
+    if(isnan(x)) return x;
+    if(!isfinite(x)) return NAN;
+    double r=fmod(fabs(x),2.),sign=1;
+    if(r>1) r=2-r;
+    if(r>0.5) { r=1-r; sign=-1; }
+    if(r==0.5) return 0;
+    return sign*(r<=0.25 ? cos(M_PI*r) : sin(M_PI*(0.5-r)));
+}
+static double rk_tanpi(double x) {
+    if(isnan(x)) return x;
+    if(!isfinite(x)) return NAN;
+    double r=fmod(x,1.);
+    if(r<=-0.5) r+=1; else if(r>0.5) r-=1;
+    if(r==0) return 0;
+    if(r==0.5) return NAN;
+    if(fabs(r)==0.25) return copysign(1,r);
+    return fabs(r)<0.25 ? tan(M_PI*r) : copysign(1/tan(M_PI*(0.5-fabs(r))),r);
+}
 #include "dispatch.inc"
 RK_API int rkm_eval(int op,size_t n,int arity,const double *args,int lt,int lp,RkmRng *r,double *out) {
     if(op<0||(size_t)op>=sizeof rkm_arities/sizeof *rkm_arities||

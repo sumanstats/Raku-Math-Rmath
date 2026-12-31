@@ -1,0 +1,78 @@
+# Author: Dr Suman Khanal
+# Extreme cases against high-precision values (tools/accuracy-reference.py).
+# The distribution and special functions depend on the C math library, which
+# varies between systems, so a normal run allows a relative error of 1e-10 for
+# them. Set RMATH_STRICT_ACCURACY=1 to apply the tolerance stored in each row.
+use v6.d;
+use Test;
+use Math::Rmath;
+use Math::Rmath::Registry;
+
+# Only the first argument of a Mathlib function is positional.
+my %params = specs().reverse.map({ .<name> => .<params> });
+
+sub value(Str $s) {
+    given $s { when 'NaN' { NaN }; when 'Inf' { Inf }; when '-Inf' { -Inf }; default { $s.Num } }
+}
+
+sub close-to($got, $want, $tolerance) {
+    return False if $got === NA;
+    return $got.isNaN if $want.isNaN;
+    return $got == $want if $want == Inf || $want == -Inf || $tolerance == 0;
+    # Below the normal range only the leading digits can be kept.
+    return ($got - $want).abs <= 1e-320 if $want.abs < 2.3e-308;
+    ($got - $want).abs <= $tolerance * $want.abs
+}
+
+sub evaluate($fn, @args, %opts) {
+    given $fn {
+        when 'linspace' {
+            linspace(@args[0], @args[1], @args[2].Int).at(@args[3].Int)
+        }
+        when 'scale' { mv(@args[0].List).scale.at(@args[1].Int) }
+        when 'cumprod' { mv(@args[0].List).cumprod.at(@args[1].Int) }
+        when 'seq' { seq(@args[0], @args[1], :by(@args[2])).at(@args[3].Int) }
+        when 'pnorm_of' { mv(@args[0].List).norm(@args[1]).at(0) }
+        when 'logspace_sum' | 'median' { mv(@args[0].List)."$fn"().at(0) }
+        when 'spearman' | 'bicor' { cor(mv(@args[0].List), mv(@args[1].List), :method($fn)).at(0) }
+        when 'quantile' { quantile(mv(@args[0].List), @args[1]).at(0) }
+        when 'norm' { mv(@args[0].List).norm.at(0) }
+        when 'cov' { cov(mv(@args[0].List), mv(@args[1].List)).at(0) }
+        when 'cor' { cor(mv(@args[0].List), mv(@args[1].List)).at(0) }
+        when 'dot' { dot(mv(@args[0].List), mv(@args[1].List)).at(0) }
+        when 'sum' | 'mean' | 'var' | 'sd' | 'cv' { mv(@args[0].List)."$fn"().at(0) }
+        default {
+            my @names = %params{$fn}.list;
+            my %named = (1 ..^ @args).map({ @names[$_] => @args[$_] });
+            ::('&' ~ $fn)(@args[0], |%named, |%opts).at(0)
+        }
+    }
+}
+
+my %failures;
+my %count;
+for $?FILE.IO.sibling('accuracy-reference.tsv').lines.grep({ !.starts-with('#') }) -> $line {
+    my ($group, $fn, $args, $opts, $want, $tolerance) = $line.split("\t");
+    my @args = $args.split(' ').map({ .contains(',') ?? .split(',').map(&value).Array !! value($_) });
+    my %opts = $opts.split(';', :skip-empty).map({
+        my ($k, $v) = .split('=');
+        $k => $k eq 'ncp' ?? value($v) !! value($v).Int
+    });
+    my $got = evaluate($fn, @args, %opts);
+    my ($w, $t) = value($want), $tolerance.Num;
+    $t = $t max 1e-10 unless $group eq 'summary' | 'near-zero' || %*ENV<RMATH_STRICT_ACCURACY>;
+    %count{$group}++;
+    # Near a zero of the function only the absolute error is meaningful.
+    my $passed = $group eq 'near-zero' ?? ($got - $w).abs <= $t !! close-to($got, $w, $t);
+    unless $passed {
+        my $error = $got === NA || $w == 0 ?? '?' !! (($got - $w) / $w).abs.fmt('%.1e');
+        %failures{$group}.push("$fn $args $opts: got {$got.Str}, expected $w (relative error $error)");
+    }
+}
+
+for %count.keys.sort -> $group {
+    my @bad = |(%failures{$group} // ());
+    ok !@bad, "$group: {%count{$group}} extreme cases";
+    diag $_ for @bad;
+}
+done-testing;
