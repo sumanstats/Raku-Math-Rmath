@@ -33,6 +33,8 @@ R 4.6.2 Mathlib C sources and a thin language-neutral C ABI bridge.
 ├── native/
 │   ├── bridge.c                  # Standalone C ABI (OS mutex, NULL/error guards, RNG contexts,
 │   │                             #   dispatch entry, multinom, exact reductions, native order)
+│   ├── accurate-pow.c, .h        # Correctly rounded power, used by ** and Mathlib
+│   ├── kernel-bridge.h           # Redirects Mathlib exit() and pow()
 │   ├── dispatch.inc              # Generated native operation switch table & arity/random tables
 │   ├── rng-kernels.inc           # Extracted R uniform RNG kernels
 │   ├── knuth.inc                 # Extracted Knuth-TAOCP helpers
@@ -51,6 +53,7 @@ R 4.6.2 Mathlib C sources and a thin language-neutral C ABI bridge.
 │   ├── test.raku                 # Runs all t/*.rakutest files in order
 │   ├── update-usage.raku         # Regenerates or checks (--check) USAGE.md argument tables
 │   ├── update-readme.raku        # Regenerates or checks README.md from README.rakudoc
+│   └── update-api.raku           # Regenerates or checks the interface list in API.md
 └── t/
     ├── 01-api.rakutest           # Exports, calling conventions, reference fixtures
     ├── 02-vectors.rakutest       # MathVector arithmetic, views, NA/NaN, summaries, sorting
@@ -157,6 +160,7 @@ ecosystem (`zef:sumankhanal` via `fez`):
    ```sh
    rm -rf build
    raku tools/build.raku
+   raku tools/update-api.raku   # after any change to a public declaration
    raku tools/test.raku
    raku -Ilib examples/EXAMPLES.raku
    ```

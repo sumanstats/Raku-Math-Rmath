@@ -7,10 +7,6 @@ on:
       os:
         required: true
         type: string
-      # Windows toolchain: UCRT64 (current) or MINGW64 (older msvcrt).
-      msystem:
-        default: UCRT64
-        type: string
 jobs:
   native:
     runs-on: ${{ inputs.os }}
@@ -46,12 +42,9 @@ jobs:
       - uses: msys2/setup-msys2@v2
         if: runner.os == 'Windows'
         with:
-          msystem: ${{ inputs.msystem }}
+          msystem: UCRT64
           path-type: inherit
-          install: >-
-            ${{ inputs.msystem == 'MINGW64'
-            && 'mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja'
-            || 'mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja' }}
+          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja
       - name: Build and test Unix
         if: runner.os != 'Windows'
         working-directory: ${{ env.MODULE_DIR }}
@@ -76,5 +69,5 @@ jobs:
           raku -I"inst#$PWD/build/ci-installed" -e 'use Math::Rmath; die unless runif(1, :rng(RNG.new(:seed(123)))).to_scalar == 0.28757752012461424e0'
       - uses: actions/upload-artifact@v4
         with:
-          name: rmath-raku-${{ runner.os }}-${{ runner.arch }}-${{ inputs.msystem }}
+          name: rmath-raku-${{ runner.os }}-${{ runner.arch }}
           path: ${{ env.MODULE_DIR }}/resources/libraries/*

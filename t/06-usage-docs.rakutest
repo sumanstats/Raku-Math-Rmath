@@ -37,4 +37,8 @@ for $root.add('lib/Math/Rmath.rakumod').lines -> $line {
 my $readme=run $*EXECUTABLE.Str,$root.add('tools/update-readme.raku').Str,'--check',:out,:err;
 $readme.out.slurp-rest; $readme.err.slurp-rest;
 is $readme.exitcode,0,'README.md matches README.rakudoc';
+my $api=run $*EXECUTABLE.Str,$root.add('tools/update-api.raku').Str,'--check',:out,:err;
+my $api-message=$api.out.slurp-rest ~ $api.err.slurp-rest;
+is $api.exitcode,0,'API.md lists the current public interface';
+diag $api-message if $api.exitcode;
 done-testing;

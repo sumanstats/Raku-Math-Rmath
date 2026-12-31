@@ -8,8 +8,27 @@ jobs:
     uses: ./.github/workflows/raku.yml
     with:
       os: windows-latest
-  msvcrt:
-    uses: ./.github/workflows/raku.yml
-    with:
-      os: windows-latest
-      msystem: MINGW64
+  # w64devkit is a MinGW-w64 GCC that uses the older MSVCRT runtime, used from
+  # PowerShell without MSYS2.
+  w64devkit:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Raku/setup-raku@v1
+        with:
+          raku-version: latest
+      - name: Install w64devkit (GCC 16.2.0)
+        run: |
+          $url = "https://github.com/skeeto/w64devkit/releases/download/v2.12.1/w64devkit-x64-2.12.1.7z.exe"
+          Invoke-WebRequest $url -OutFile w64devkit.exe
+          $expected = "4b83a2d99084cd47a63d7845cfcf6cb21423a2b941ef59f7b17d152d82e3333a"
+          if ((Get-FileHash w64devkit.exe).Hash -ne $expected) { throw "w64devkit checksum mismatch" }
+          Start-Process .\w64devkit.exe -ArgumentList "-y", "-oC:\" -Wait
+          Remove-Item w64devkit.exe
+          "C:\w64devkit\bin" >> $env:GITHUB_PATH
+          "CC=C:/w64devkit/bin/gcc.exe" >> $env:GITHUB_ENV
+      - run: gcc -v
+      - run: raku tools/build.raku
+      - run: raku tools/test.raku
+      - run: raku -Ilib examples/EXAMPLES.raku
+      - run: zef --install-to="inst#$PWD/build/ci-installed" install .

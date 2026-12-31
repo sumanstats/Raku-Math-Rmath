@@ -1,0 +1,205 @@
+#!/usr/bin/env raku
+# Author: Dr Suman Khanal
+use v6.d;
+
+=begin pod
+=TITLE update-api.raku
+=SUBTITLE Generate the complete public interface section of API.md
+
+Reads the declarations in C<lib/Math/Rmath.rakumod>, the operation registry and
+the C header, so the output does not depend on the Rakudo version. With
+C<--check>, fails if C<API.md> is out of date or an export is missing from it.
+=end pod
+
+my $root = $?FILE.IO.parent.parent;
+use lib $?FILE.IO.parent.parent.add('lib').Str;
+use Math::Rmath :ALL;
+use Math::Rmath::Registry;
+
+my $begin = '<!-- BEGIN GENERATED INTERFACE -->';
+my $end = '<!-- END GENERATED INTERFACE -->';
+my @source = $root.add('lib/Math/Rmath.rakumod').lines;
+
+#| The parenthesised signature that starts at the first "(" of $text.
+sub signature(Str $text --> Str) {
+    my $from = $text.index('(') // return '()';
+    my $depth = 0;
+    for $from ..^ $text.chars -> $i {
+        $depth++ if $text.substr($i, 1) eq '(';
+        $depth-- if $text.substr($i, 1) eq ')';
+        return $text.substr($from, $i - $from + 1) unless $depth;
+    }
+    die "Unterminated signature: $text";
+}
+
+#| First sentence of the declarator comment above line $i.
+sub description(Int $i --> Str) {
+    my $j = $i - 1;
+    my @text;
+    if $j >= 0 && @source[$j].trim eq '}' {
+        $j--;
+        while $j >= 0 && !@source[$j].trim.starts-with('#|{') { @text.unshift(@source[$j--].trim) }
+    } elsif $j >= 0 && @source[$j].trim.starts-with('#| ') {
+        @text = @source[$j].trim.substr(3);
+    }
+    @text ?? ' — ' ~ @text.join(' ') !! ''
+}
+
+#| One list line per public method of each class or role, and per public sub.
+sub declarations() {
+    my %types;
+    my @order;
+    my @subs;
+    my $type;
+    for @source.kv -> $i, $line {
+        if $line ~~ /^ ['our' | 'my'] ' ' ['class' | 'role'] ' ' (<[\w:\-]>+) / {
+            $type = ~$0;
+            @order.push($type);
+            %types{$type} = [];
+            # One-line classes such as exceptions have no block to leave.
+            $type = Nil if $line.trim-trailing.ends-with('}');
+        }
+        elsif $line.starts-with('}') { $type = Nil }
+        elsif $type && $line ~~ /^ '    ' ['multi ']? 'method ' (<[\w\-]>+) / {
+            my $name = ~$0;
+            my $sig = $line.contains("$name\(") ?? signature($line.substr($line.index($name))) !! '()';
+            %types{$type}.push("- `.$name$sig`" ~ description($i));
+        }
+        elsif $line ~~ /^ ['our ' | 'multi '] ['proto ']? 'sub ' (<[\w\-]>+) '(' / {
+            my $name = ~$0;
+            next if $line.contains('(|c)');    # listed from the registry
+            next if $name eq 'dist' && $line.contains(' proto ');
+            my $tag = $line.contains('is export') || $name eq 'dist' ?? '' !! ' (not exported)';
+            @subs.push("- `$name" ~ signature($line.substr($line.index("sub $name"))) ~ "`$tag"
+                ~ description($i));
+        }
+    }
+    (%types, @order, @subs)
+}
+
+#| Call forms of the registry functions, generated from their metadata.
+sub registry-calls() {
+    my @out;
+    for specs() -> %s {
+        my $name = %s<name>;
+        my $mode = %s<mode>;
+        my @params = %s<params>.list;
+        my @defaults = %s<defaults>.list;
+        # The draw count is n, or nn where n is a distribution parameter.
+        my @args = $mode eq 'r' ?? (@params.first('n').defined ?? '$nn' !! '$n') !! '$' ~ @params[0];
+        for @params.kv -> $j, $p {
+            next if $mode ne 'r' && $j == 0;
+            my $d = @defaults[$j];
+            @args.push($d.defined ?? ":\$$p = $d" !! ":\$$p!");
+        }
+        @args.push(':$rate') if %s<family> eq 'gamma';
+        @args.append($mode eq 'd' ?? (':$log = False',) !!
+            $mode eq 'p' | 'q' ?? (':$lower_tail = True', ':$log_p = False') !!
+            $mode eq 'r' ?? (':$rng',) !! ());
+        @args.push(':$out');
+        my $tag = $name eq 'abs' | 'sqrt' | 'exp' | 'log' ?? ' (export tag `:math`)' !! '';
+        my $variant = %s<variant> && %s<variant> ne 'tukey' ?? " (with `:{%s<variant> eq 'nbinom_mu' ?? 'mu' !! 'ncp'}`)" !! '';
+        @out.push("- `$name\({@args.join(', ')})`$variant$tag");
+    }
+    # Noncentral draws composed in Raku; they have no registry entry.
+    for <rbeta $shape1 $shape2>, <rf $df1 $df2>, <rt $df> -> ($name, *@p) {
+        @out.push("- `$name\(\$n, {@p.map({ ":$_!" }).join(', ')}, :\$ncp!, :\$rng, :\$out)` (with `:ncp`)");
+    }
+    @out
+}
+
+#| The whole generated section.
+sub interface() {
+    my (%types, @order, @subs) := declarations();
+    my @out = $begin,
+        '## Complete public interface',
+        '',
+        'Everything listed here is public. `Math::Rmath::name` reaches each function by',
+        'its full name. Names starting with `!` and the classes `Storage`,',
+        '`OwnedRNGHandle` and `MathVectorIterator` are internal. `$name!` marks a',
+        'required named argument. This section is generated by',
+        '`raku tools/update-api.raku`; the tests fail if it is out of date.',
+        '',
+        '### Constants and variables',
+        '',
+        '- `NA` — missing value (its type is `Math::Rmath::Missing`; `.Str` and `.gist` give `NA`)',
+        '- `true`, `false` — aliases of `True` and `False`',
+        '- `$*RMATH-RNG` — dynamically scoped default generator',
+        '- `Math::Rmath::VERSION` — distribution version (not exported)',
+        '',
+        '### Exceptions',
+        '',
+        '- `X::Rmath::InvalidArgument` (`.message`) — base class of the module\'s errors',
+        '- `X::Rmath::Domain is X::Rmath::InvalidArgument` — outside the mathematical domain.',
+        '  Invalid parameters and probabilities raise this where R returns `NaN` or a',
+        '  boundary value.',
+        '- `X::Rmath::Unsupported is X::Rmath::InvalidArgument` — not offered',
+        '',
+        '### Distribution and special functions',
+        '',
+        'The first argument may be positional or named. All others are named.',
+        '',
+        |registry-calls(),
+        '',
+        '### Other functions',
+        '',
+        |@subs,
+        '',
+        '### Trait',
+        '',
+        '- `sub ... is vectorized` — apply a scalar routine over recycled vectors',
+        '',
+        '### Operators',
+        '',
+        '- Element-wise, with at least one `MathVector`: `+` `-` `*` `/` `**` `%` `<` `<=` `>` `>=` `==` `!=` `+&` `+|`',
+        '- Prefix: `-` (negation), `¬` (logical not)',
+        '- `⋅` (inner product), `≈` (approximately equal)';
+    for @order -> $type {
+        next unless %types{$type} && $type ne 'Storage' | 'OwnedRNGHandle' | 'MathVectorIterator' | 'Missing';
+        @out.push('', "### `$type`", '');
+        if $type eq 'MathVector' {
+            @out.push('Does `VectorLike`, `Positional` and `Iterable`. Create it with `mv`,',
+                '`MathVector.from` or `MathVector.zeros`. Any registered function can also be',
+                'called as a method, with the vector as first argument (`$v.pnorm`).', '');
+        }
+        if $type eq 'RNG' {
+            @out.push('Does `RandomSource`. Constructor:', '',
+                '- `RNG.new(:$kind, :$seed, :$normal_kind = \'Inversion\', :&uniform, :&normal, :&init)`');
+        }
+        @out.push('Does `ProbabilityDistribution`. Create it with `dist`.', '') if $type eq 'Dist';
+        @out.append(%types{$type}.list);
+    }
+    @out.push('', '### C interface', '',
+        'ABI version 1, declared in `rmath-raku.h` (see `include_dir`):', '', '```c');
+    my $header = $root.add('resources/include/rmath-raku.h').slurp;
+    @out.append($header.lines.grep({ /^ 'typedef' / ff^ /^ '#ifdef' / }));
+    @out.push('```', $end);
+    @out.join("\n")
+}
+
+#| Regenerate API.md, or only verify it with C<--check>.
+sub MAIN(Bool :$check = False) {
+    my $target = $root.add('API.md');
+    my $old = $target.slurp;
+    my $section = interface();
+    my $new = $old.contains($begin)
+        ?? $old.substr(0, $old.index($begin)) ~ $section ~ $old.substr($old.index($end) + $end.chars)
+        !! $old.trim-trailing ~ "\n\n$section\n";
+
+    # Every exported name must be listed.
+    my @missing = Math::Rmath::EXPORT::ALL::.keys.sort.grep(-> $key {
+        my $name = $key.subst(/^ '&' /, '').subst(/^ ['infix' | 'prefix'] ':' ['<' | '«'] /, '')
+            .subst(/ <[>»]> $/, '').subst('trait_mod:<is', 'vectorized');
+        $name = '-' if $key eq '&prefix:<->';
+        !($section.contains("`$name") || $section.contains("::$name") || $section.contains(" $name`"))
+    });
+    die "Exports missing from API.md: @missing[]" if @missing;
+
+    if $check {
+        die 'API.md is stale; run raku tools/update-api.raku' unless $old eq $new;
+        say 'API.md is current';
+    } else {
+        $target.spurt($new);
+        say 'Updated API.md';
+    }
+}
