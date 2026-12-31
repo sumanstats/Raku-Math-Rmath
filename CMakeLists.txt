@@ -53,6 +53,10 @@ string(REGEX MATCHALL "[a-zA-Z0-9_]+\\.c" MATH_SOURCES "${SOURCE_SECTION}")
 list(REMOVE_ITEM MATH_SOURCES snorm.c)
 list(TRANSFORM MATH_SOURCES PREPEND "${R_SOURCE}/src/nmath/")
 add_library(rmath-raku SHARED native/bridge.c native/accurate-pow.c ${MATH_SOURCES})
+# The standalone R_pow_di inverts before multiplying, which is less accurate for
+# negative powers than the one inside R; native/bridge.c provides R's instead.
+set_source_files_properties("${R_SOURCE}/src/nmath/mlutils.c" PROPERTIES
+  COMPILE_DEFINITIONS R_pow_di=rkm_standalone_pow_di)
 target_compile_definitions(rmath-raku PRIVATE MATHLIB_STANDALONE HAVE_CONFIG_H)
 target_compile_options(rmath-raku PRIVATE -fno-fast-math -ffp-contract=off -fwrapv -fno-strict-aliasing
   -include "${CMAKE_CURRENT_SOURCE_DIR}/native/kernel-bridge.h")

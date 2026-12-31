@@ -20,6 +20,8 @@ Revision history for Raku Math::Rmath (Author: Dr Suman Khanal)
       so cancelling products could give 0. The result is now correctly rounded.
     - norm() threw an underflow error for large p.
     - sinpi(), cospi() and tanpi() lost digits near their zeros and poles.
+    - round() and signif() could differ from R in the last digit when rounding
+      left of the decimal point: round(-123456, -3) gave -122999.99999999997.
 
     Tests
     - 11-regressions: cases for the cor, cov, scale, dot, norm, sinpi, cospi
@@ -32,6 +34,8 @@ Revision history for Raku Math::Rmath (Author: Dr Suman Khanal)
     - 15-edge-cases (new): d, p and q functions at infinities, zeros, the
       smallest and largest numbers, NaN and invalid input.
     - 06-usage-docs: fails if API.md does not list the current interface.
+    - Known limits of qf and qhyper at extremes, shared with R, are recorded
+      and described in VERIFICATION.md.
     - Expected values are stored in TSV files. tools/r-arithmetic.R and
       tools/r-reference.R are removed, as is the optional live R check in
       09-r-4.6.2-conformance (the RMATH_RSCRIPT variable is no longer read).
