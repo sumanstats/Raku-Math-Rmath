@@ -1,5 +1,27 @@
 Revision history for Raku Math::Rmath (Author: Dr Suman Khanal)
 
+Unreleased
+    The public API is unchanged. Some results differ from R's where R is
+    inaccurate.
+
+    - gamma, lgamma, digamma, trigamma and psigamma lost digits near their
+      zeros and poles (sometimes keeping only 3).
+    - psigamma() with deriv above 3 returned NaN for negative x.
+    - beta, lbeta, choose and lchoose lost digits for large or tiny arguments.
+    - besselI and besselJ returned 0 for tiny x where the value is not 0.
+    - besselI and besselY lost digits for large x.
+    - besselI, besselK and besselJ of order 100 or more could return 0, or
+      besselI NaN, where the value is an ordinary number.
+    - lgamma1p() near 1 and pow1p() lost digits.
+
+    These are computed in native/special.h, in double-double arithmetic where
+    needed. R's sources are unchanged.
+
+    Tests
+    - 18-special (new): every special function against mpmath
+      (special-reference.tsv) and on infinities, poles and NaN
+      (special-edge-reference.tsv).
+
 0.84  2026-12-31
     The public API is unchanged.
 

@@ -1,0 +1,61 @@
+# Author: Dr Suman Khanal
+# Every special function against mpmath at 50 or more digits. The values are in
+# special-reference.tsv. The error allowed is relative to the value; where J and
+# Y oscillate it is relative to their amplitude instead.
+use v6.d;
+use Test;
+use Math::Rmath;
+
+sub value(Str $s) {
+    given $s { when 'NaN' { NaN }; when 'Inf' { Inf }; when '-Inf' { -Inf }; default { $s.Num } }
+}
+
+my %bad;
+my %count;
+for $?FILE.IO.sibling('special-reference.tsv').lines.grep({ !.starts-with('#') }) -> $line {
+    my ($fn, $x, $named, $want, $tolerance, $amplitude) = $line.split("\t");
+    my %named = $named.split(';', :skip-empty).map({
+        my ($k, $v) = .split('=');
+        $k => $k eq 'expon_scaled' ?? value($v).Int !! value($v)
+    });
+    # Looked up in the package: abs, sqrt, exp and log share names with built-ins.
+    my &call = ::('Math::Rmath').WHO{"&$fn"};
+    my $first = $fn eq 'sqrt' | 'exp' | 'log' ?? mv(value($x)) !! value($x);
+    my $got = call($first, |%named).at(0);
+    my ($w, $t) = value($want), $tolerance.Num;
+    my $scale = $amplitude ?? $amplitude.Num max $w.abs !! $w.abs;
+    %count{$fn}++;
+    my $error = $got === NA || $got.isNaN ?? Inf !! $got == $w ?? 0e0 !!
+        $scale == 0 ?? Inf !! ($got - $w).abs / $scale;
+    %bad{$fn}.push($error => "{$fn}($x, $named): got {$got.Str}, expected $want") if $error > $t;
+}
+for %count.keys.sort -> $fn {
+    my @bad = |(%bad{$fn} // ());
+    ok !@bad, "$fn: {%count{$fn}} cases";
+    next unless @bad;
+    diag "{@bad.elems} failed; the worst:";
+    diag "{.value}  [error {.key.fmt('%.1e')}]" for @bad.sort(-*.key).head(5);
+}
+
+my %edge-bad;
+my %edge-count;
+for $?FILE.IO.sibling('special-edge-reference.tsv').lines.grep({ !.starts-with('#') }) -> $line {
+    my ($fn, $x, $named, $want) = $line.split("\t");
+    my %named = $named.split(';', :skip-empty).map({ my ($k, $v) = .split('='); $k => value($v) });
+    my $got = try ::('Math::Rmath').WHO{"&$fn"}(value($x), |%named).at(0);
+    %edge-count{$fn}++;
+    my $same = do if $want eq 'error' { !$got.defined }
+        elsif !$got.defined || $got === NA { False }
+        else {
+            my $w = value($want);
+            $w.isNaN ?? $got.isNaN !! $got == $w || ($got - $w).abs <= 1e-9 * $w.abs
+        };
+    %edge-bad{$fn}.push("{$fn}($x, $named): got {$got.defined ?? $got.Str !! 'an error'}, expected $want")
+        unless $same;
+}
+for %edge-count.keys.sort -> $fn {
+    my @bad = |(%edge-bad{$fn} // ());
+    ok !@bad, "$fn: {%edge-count{$fn}} edge cases";
+    diag $_ for @bad.head(8);
+}
+done-testing;

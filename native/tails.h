@@ -43,9 +43,6 @@ static double rk_qt(double p,double df,int lower,int logp) {
 static double rk_signif(double x,double digits) {
     return digits>22 && isfinite(digits) && !isnan(x) ? x : fprec(x,digits);
 }
-static double rk_psigamma(double x,double deriv) {
-    return isnan(x) || isnan(deriv) ? x+deriv : psigamma(x,deriv);
-}
 
 /* For a vanishing prob the quantile search of qnbinom() never ends, while
  * X * prob / (1 - prob) is a gamma variable to double precision. */

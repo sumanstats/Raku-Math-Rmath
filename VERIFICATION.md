@@ -84,6 +84,16 @@ above 1e6. Accuracy there has not been improved. In random comparisons, R's
 central `qbeta` was also only accurate to about 6 to 8 digits for some
 probabilities near 1e-300 with one shape of 1e5.
 
+Special functions are computed in `native/special.h` where R loses accuracy.
+`t/18-special.rakutest` requires a relative error of 1e-14 (1e-13 for Bessel
+functions, measured against the amplitude where J and Y oscillate). Mathlib
+still computes the arguments not covered, for example the gamma family beyond
+1e15, `psigamma` with `deriv` above 100, `choose` with `k` above 1000 and `n`
+above 1e15, `besselI` and `besselK` of order below 100, and `besselJ` and
+`besselY` except for tiny or large x. Those ranges are tested by sampling only.
+Bessel J and Y of order above about 1000 can be off by a few parts in 1e13, so
+two such cases are tested to 1e-12.
+
 `**` and the powers inside Mathlib use the module's own `native/accurate-pow.c`,
 so they do not depend on the system's `pow`. It uses the fast algorithm of Arm
 Optimized Routines and recomputes in higher precision when the rounding is in
