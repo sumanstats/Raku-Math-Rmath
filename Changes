@@ -1,6 +1,6 @@
 Revision history for Raku Math::Rmath (Author: Dr Suman Khanal)
 
-Unreleased
+0.84  2026-12-31
     The public API is unchanged.
 
     - qf() lost accuracy for small quantiles and could return 0:

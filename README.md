@@ -4,7 +4,7 @@
 [![macOS](https://github.com/sumanstats/Raku-Math-Rmath/actions/workflows/macos.yml/badge.svg)](https://github.com/sumanstats/Raku-Math-Rmath/actions/workflows/macos.yml)
 [![Windows](https://github.com/sumanstats/Raku-Math-Rmath/actions/workflows/windows.yml/badge.svg)](https://github.com/sumanstats/Raku-Math-Rmath/actions/workflows/windows.yml)
 
-**Author:** Dr Suman Khanal · **Version:** 0.83 · **Auth:** `zef:sumankhanal` · **Mathlib:** R 4.6.2 · **Binding:** NativeCall · **Repository:** <https://github.com/sumanstats/Raku-Math-Rmath>
+**Author:** Dr Suman Khanal · **Version:** 0.84 · **Auth:** `zef:sumankhanal` · **Mathlib:** R 4.6.2 · **Binding:** NativeCall · **Repository:** <https://github.com/sumanstats/Raku-Math-Rmath>
 
 `Math::Rmath` brings R 4.6.2's standalone C Mathlib, native binary64 vectors,
 R-compatible random number streams, statistical summaries, correlations, and

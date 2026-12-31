@@ -1,6 +1,6 @@
 # Math::Rmath Raku — design
 
-**Author:** Dr Suman Khanal · **Version:** 0.83 · **Upstream:** R 4.6.2
+**Author:** Dr Suman Khanal · **Version:** 0.84 · **Upstream:** R 4.6.2
 
 ## Contract and scope
 
