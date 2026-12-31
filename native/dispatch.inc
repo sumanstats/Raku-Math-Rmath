@@ -29,7 +29,7 @@ static double rkm_dispatch(int op,const double *a,int lt,int lp) {
  case 23: return rchisq(a[0]);
  case 24: return df(a[0],a[1],a[2],lp);
  case 25: return pf(a[0],a[1],a[2],lt,lp);
- case 26: return qf(a[0],a[1],a[2],lt,lp);
+ case 26: return rk_qf(a[0],a[1],a[2],lt,lp);
  case 27: return rf(a[0],a[1]);
  case 28: return dt(a[0],a[1],lp);
  case 29: return pt(a[0],a[1],lt,lp);
@@ -53,7 +53,7 @@ static double rkm_dispatch(int op,const double *a,int lt,int lp) {
  case 47: return rgeom(a[0]);
  case 48: return dhyper(a[0],a[1],a[2],a[3],lp);
  case 49: return phyper(a[0],a[1],a[2],a[3],lt,lp);
- case 50: return qhyper(a[0],a[1],a[2],a[3],lt,lp);
+ case 50: return rk_qhyper(a[0],a[1],a[2],a[3],lt,lp);
  case 51: return rhyper(a[0],a[1],a[2]);
  case 52: return dnbinom(a[0],a[1],a[2],lp);
  case 53: return pnbinom(a[0],a[1],a[2],lt,lp);

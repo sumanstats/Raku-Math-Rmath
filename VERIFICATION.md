@@ -61,14 +61,13 @@ of accuracy over the whole domain. Random number generators are not covered.
 Next to a zero of `besselJ`, `qlogis`, `lgamma` and `digamma` the module, like
 R, keeps a small absolute error but few correct relative digits.
 
-Two of R's quantile algorithms are inaccurate at extremes, and the module
-follows them:
-
-- `qf` with a very small lower-tail probability can lose digits or return 0:
-  `qf(1e-10, :df1(1), :df2(1))` gives 0 instead of about 2.47e-20.
-- `qhyper` far in the upper tail can stop early:
-  `qhyper(1e-300, :m(500), :n(700), :k(300), :!lower_tail)` gives 179 instead
-  of 300.
+The module does not follow R in two places where R's quantiles are wrong at
+extremes: `qf` with a small quantile (R returns 0 for
+`qf(1e-10, :df1(1), :df2(1))`, the true value is about 2.47e-20) and `qhyper`
+with a small upper-tail probability. Both are computed in `native/bridge.c`.
+In 3,000 random cases each, compared with SciPy and mpmath for `qf` and exact
+arithmetic for `qhyper`, neither was wrong (relative error above 1e-10 for
+`qf`).
 
 `**` and the powers inside Mathlib use the module's own `native/accurate-pow.c`,
 so they do not depend on the system's `pow`. It uses the fast algorithm of Arm

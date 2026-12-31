@@ -1,5 +1,12 @@
 Revision history for Raku Math::Rmath (Author: Dr Suman Khanal)
 
+Unreleased
+    The public API is unchanged.
+
+    - qf() lost accuracy for small quantiles and could return 0:
+      qf(1e-10, 1, 1) is now about 2.47e-20. R 4.6 still returns 0.
+    - qhyper() was wrong for small upper-tail probabilities.
+
 0.83  2026-12-31
     The public API is unchanged: no name, signature or default was added,
     removed or altered since 0.82. Some results differ in their last digits,
@@ -34,8 +41,6 @@ Revision history for Raku Math::Rmath (Author: Dr Suman Khanal)
     - 15-edge-cases (new): d, p and q functions at infinities, zeros, the
       smallest and largest numbers, NaN and invalid input.
     - 06-usage-docs: fails if API.md does not list the current interface.
-    - Known limits of qf and qhyper at extremes, shared with R, are recorded
-      and described in VERIFICATION.md.
     - Expected values are stored in TSV files. tools/r-arithmetic.R and
       tools/r-reference.R are removed, as is the optional live R check in
       09-r-4.6.2-conformance (the RMATH_RSCRIPT variable is no longer read).

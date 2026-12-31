@@ -303,6 +303,43 @@ static double rk_tanpi(double x) {
     if(fabs(r)==0.25) return copysign(1,r);
     return fabs(r)<0.25 ? tan(M_PI*r) : copysign(1/tan(M_PI*(0.5-fabs(r))),r);
 }
+/* R computes qf as 1/qbeta(..) - 1, which cancels when the quantile is small
+ * (qf(1e-10, 1, 1) gave 0). There the other beta variable is small and can be
+ * used directly; R's formula is kept where it is accurate. */
+static double rk_qf(double p,double df1,double df2,int lower,int logp) {
+    if(df1>0 && df2>0 && df1<=4e5 && df2<=4e5 && (logp ? p<=0 : p>=0 && p<=1)) {
+        double z=qbeta(p,df1/2,df2/2,lower,logp);
+        if(z>=0 && z<=0.5) return z/(1-z)*(df2/df1);
+    }
+    return qf(p,df1,df2,lower,logp);
+}
+/* R turns an upper-tail probability into 1 - p and allows a relative error of
+ * 1000 epsilon on it, which loses small tails. When the upper tail is at most
+ * one half, add it up from the top of the support instead. */
+static double rk_qhyper(double p,double red,double black,double n,int lower,int logp) {
+    double m=nearbyint(red), b=nearbyint(black), k=nearbyint(n);
+    if(isfinite(m) && isfinite(b) && isfinite(k) && m>=0 && b>=0 && k>=0 && k<=m+b &&
+       (logp ? p<0 && isfinite(p) : p>0 && p<1)) {
+        double tail;  /* log of the upper tail that is asked for */
+        if(!lower) tail=logp ? p : log(p);
+        /* 1 - p is only known to within the rounding of p itself. */
+        else tail=log((logp ? -expm1(p) : 1-p)+0x1p-53);
+        if(tail<=-M_LN2) {
+            double first=fmax(0,k-b), x=fmin(k,m);
+            double term=dhyper(x,m,b,k,1), sum=-INFINITY;
+            double limit=tail+1000*DBL_EPSILON;
+            while(x>first) {
+                double next=logspace_add(sum,term);
+                if(next>limit) break;
+                sum=next;
+                term+=log(x/(m-x+1)*((b-k+x)/(k-x+1)));
+                x--;
+            }
+            return x;
+        }
+    }
+    return qhyper(p,red,black,n,lower,logp);
+}
 #include "dispatch.inc"
 RK_API int rkm_eval(int op,size_t n,int arity,const double *args,int lt,int lp,RkmRng *r,double *out) {
     if(op<0||(size_t)op>=sizeof rkm_arities/sizeof *rkm_arities||
