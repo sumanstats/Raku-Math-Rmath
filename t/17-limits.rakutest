@@ -1,0 +1,164 @@
+# Author: Dr Suman Khanal
+# Boundaries, extreme parameters and identities for the quantile and
+# noncentral functions that the module computes itself. Every expected value
+# follows from the mathematics, so no reference program is needed.
+use v6.d;
+use Test;
+use Math::Rmath;
+
+sub one($fn, $x, %named) { ::('&' ~ $fn)($x, |%named).at(0) }
+
+# Runs one group of checks; any exception or NA counts as a failure.
+sub group(Str $title, @checks) {
+    my @bad;
+    for @checks -> (:key($label), :value(&check)) {
+        my $start = now;
+        my ($passed, $error) = False, '';
+        {
+            $passed = ?check();
+            CATCH { default { $error = ": {.message}" } }
+        }
+        @bad.push("$label$error") unless $passed;
+        @bad.push("$label: took {(now - $start).fmt('%.1f')} s") if now - $start > 5;
+    }
+    ok !@bad, "$title: {@checks.elems} checks";
+    diag $_ for @bad.head(6);
+}
+
+sub near($got, $want, $tolerance) {
+    return False if $got === NA || $got.isNaN;
+    $want == 0 || $want.abs == Inf ?? $got == $want !! ($got - $want).abs <= $tolerance * $want.abs
+}
+
+# name suffix, parameters, lower end, upper end of the support, interior points
+my @families =
+    ('chisq', %(:df(3e0), :ncp(2e0)), 0e0, Inf, (0.01e0, 1e0, 5e0, 40e0)),
+    ('chisq', %(:df(0.5e0), :ncp(300e0)), 0e0, Inf, (150e0, 300e0, 600e0)),
+    ('beta', %(:shape1(2e0), :shape2(3e0), :ncp(5e0)), 0e0, 1e0, (0.001e0, 0.4e0, 0.95e0)),
+    ('f', %(:df1(4e0), :df2(9e0), :ncp(3e0)), 0e0, Inf, (0.001e0, 1e0, 30e0)),
+    ('t', %(:df(5e0), :ncp(1.5e0)), -Inf, Inf, (-8e0, 0e0, 1.5e0, 30e0)),
+    ('t', %(:df(0.5e0), :ncp(-4e0)), -Inf, Inf, (-100e0, -4e0, 2e0)),
+    ('beta', %(:shape1(2e0), :shape2(3e0)), 0e0, 1e0, (0.001e0, 0.4e0, 0.95e0)),
+    ('f', %(:df1(4e0), :df2(9e0)), 0e0, Inf, (0.001e0, 1e0, 30e0)),
+    ('t', %(:df(0.4e0)), -Inf, Inf, (-1e6, -1e0, 0.5e0, 1e12));
+
+sub title($suffix, %params) { "{$suffix}({%params.sort.map({ .key ~ '=' ~ .value }).join(', ')})" }
+
+# Probabilities of 0 and 1, in every tail and scale, give the ends of the support.
+for @families -> ($suffix, %params, $low, $high, @points) {
+    my $q = "q$suffix";
+    group "quantile ends of {title($suffix, %params)}", [
+        "p=0"           => { one($q, 0e0, %params) == $low },
+        "p=1"           => { one($q, 1e0, %params) == $high },
+        "upper p=0"     => { one($q, 0e0, %(|%params, :!lower_tail)) == $high },
+        "upper p=1"     => { one($q, 1e0, %(|%params, :!lower_tail)) == $low },
+        "log p=-Inf"    => { one($q, -Inf, %(|%params, :log_p)) == $low },
+        "log p=0"       => { one($q, 0e0, %(|%params, :log_p)) == $high },
+        "NaN"           => { one($q, NaN, %params).isNaN },
+        "p above 1"     => { (try one($q, 1.5e0, %params)) === Nil && $! ~~ X::Rmath::Domain },
+        "negative p"    => { (try one($q, -0.5e0, %params)) === Nil && $! ~~ X::Rmath::Domain },
+    ];
+}
+
+# Cumulative probabilities and densities at and beyond the ends of the support.
+for @families -> ($suffix, %params, $low, $high, @points) {
+    my ($p, $d) = "p$suffix", "d$suffix";
+    group "ends of {title($suffix, %params)}", [
+        "below"       => { one($p, -Inf, %params) == 0 },
+        "lower end"   => { one($p, $low, %params) == 0 },
+        "upper end"   => { one($p, $high, %params) == 1 },
+        "above"       => { one($p, Inf, %params) == 1 },
+        "upper below" => { one($p, -Inf, %(|%params, :!lower_tail)) == 1 },
+        "upper above" => { one($p, Inf, %(|%params, :!lower_tail)) == 0 },
+        "log below"   => { one($p, -Inf, %(|%params, :log_p)) == -Inf },
+        "log above"   => { one($p, Inf, %(|%params, :log_p)) == 0 },
+        "density inf" => { one($d, Inf, %params) == 0 && one($d, -Inf, %params) == 0 },
+        "NaN"         => { one($p, NaN, %params).isNaN && one($d, NaN, %params).isNaN },
+    ];
+}
+
+# The two tails add to one, the log scale agrees, and q inverts p.
+for @families -> ($suffix, %params, $low, $high, @points) {
+    my ($p, $q) = "p$suffix", "q$suffix";
+    my @checks;
+    for @points -> $x {
+        my $lower = { one($p, $x, %params) };
+        my $upper = { one($p, $x, %(|%params, :!lower_tail)) };
+        @checks.push: "tails add to 1 at $x" => { near($lower() + $upper(), 1e0, 1e-13) };
+        @checks.push: "log lower at $x" => { near(one($p, $x, %(|%params, :log_p)), log($lower()), 1e-11) };
+        @checks.push: "log upper at $x" =>
+            { near(one($p, $x, %(|%params, :log_p, :!lower_tail)), log($upper()), 1e-11) };
+        # Invert through the smaller tail, which holds the information about x.
+        for True, False -> $tail {
+            my %o = |%params, lower_tail => $tail.Int;
+            @checks.push: "q(p($x)) lower=$tail" => {
+                my $value = one($p, $x, %o);
+                $value > 0.5 || near(one($q, $value, %o), $x, 1e-8) || ($x == 0 && one($q, $value, %o).abs < 1e-8)
+            };
+            @checks.push: "q(log p($x)) lower=$tail" => {
+                my %l = |%o, :log_p;
+                my $value = one($p, $x, %l);
+                $value > log(0.5) || near(one($q, $value, %l), $x, 1e-8) || ($x == 0 && one($q, $value, %l).abs < 1e-8)
+            };
+        }
+    }
+    group "identities of {title($suffix, %params)}", @checks;
+}
+
+# Far tails: the logarithm stays finite after the probability underflows.
+group 'log probabilities far in the tail', [
+    "noncentral chisq upper" => { -Inf < one('pchisq', 1e4, %(:df(3e0), :ncp(2e0), :!lower_tail, :log_p)) < -4000 },
+    "noncentral chisq lower" => { -Inf < one('pchisq', 1e-300, %(:df(3e0), :ncp(2e0), :log_p)) < -1000 },
+    "noncentral beta lower"  => { -Inf < one('pbeta', 1e-200, %(:shape1(3e0), :shape2(2e0), :ncp(4e0), :log_p)) < -1300 },
+    "noncentral beta upper"  => { -Inf < one('pbeta', 1e0 - 1e-15, %(:shape1(2e0), :shape2(40e0), :ncp(4e0), :!lower_tail, :log_p)) < -1300 },
+    "noncentral f upper"     => { -Inf < one('pf', 1e200, %(:df1(2e0), :df2(60e0), :ncp(4e0), :!lower_tail, :log_p)) < -10000 },
+    "noncentral t upper"     => { -Inf < one('pt', 1e100, %(:df(20e0), :ncp(2e0), :!lower_tail, :log_p)) < -4000 },
+    "noncentral t lower"     => { -Inf < one('pt', -60e0, %(:df(1e6), :ncp(2e0), :log_p)) < -1500 },
+];
+
+group 'symmetry and exact points', [
+    "qt median, any df"   => { so all((1e-3, 0.5e0, 1e0, 7e0, 1e300).map({ one('qt', 0.5e0, %(:df($_))) === 0e0 })) },
+    "qt odd symmetry"     => { so all((1e-80, 1e-20, 0.2e0).map(-> $p {
+        near(one('qt', $p, %(:df(0.4e0))), -one('qt', $p, %(:df(0.4e0), :!lower_tail)), 1e-15) })) },
+    "noncentral t mirror" => { near(one('pt', 2e0, %(:df(6e0), :ncp(3e0))),
+        one('pt', -2e0, %(:df(6e0), :ncp(-3e0), :!lower_tail)), 1e-14) },
+    "beta mirror"         => { near(one('pbeta', 0.3e0, %(:shape1(2e0), :shape2(5e0))),
+        one('pbeta', 0.7e0, %(:shape1(5e0), :shape2(2e0), :!lower_tail)), 1e-14) },
+    "chisq df=0 jump"     => { near(one('pchisq', 1e-300, %(:df(0e0), :ncp(2e0))), exp(-1e0), 1e-12) },
+    "chisq df=0 at 0"     => { near(one('pchisq', 0e0, %(:df(0e0), :ncp(2e0))), exp(-1e0), 1e-12) },
+    "qhyper ends"         => {
+        my %h = :m(5e0), :n(3e0), :k(6e0);
+        one('qhyper', 0e0, %h) == 3 && one('qhyper', 1e0, %h) == 5 &&
+        one('qhyper', 0e0, %(|%h, :!lower_tail)) == 5 && one('qhyper', 1e0, %(|%h, :!lower_tail)) == 3 },
+    "qhyper one point"    => { one('qhyper', 1e-200, %(:m(4e0), :n(0e0), :k(2e0), :!lower_tail)) == 2 },
+    "qhyper empty urn"    => { one('qhyper', 1e-200, %(:m(0e0), :n(0e0), :k(0e0), :!lower_tail)) == 0 },
+];
+
+# Extreme parameters: a result, not a hang, and never a value outside the range.
+my @extreme;
+for 1e-300, 1e-8, 1e8, 1e300 -> $v {
+    for 1e-300, 1e-8, 1e3, 1e8, 1e300 -> $ncp {
+        for 'chisq' => %(:df($v), :$ncp), 'beta' => %(:shape1($v), :shape2(2e0), :$ncp),
+            'f' => %(:df1($v), :df2(3e0), :$ncp), 't' => %(:df($v), :$ncp) -> (:key($suffix), :value(%params)) {
+            @extreme.push: "{title($suffix, %params)}" => {
+                my $p = one("p$suffix", 1.5e0, %params);
+                my $d = one("d$suffix", 1.5e0, %params) if $suffix eq 'chisq' | 't';
+                one("q$suffix", 0.3e0, %params);
+                $p.isNaN || 0 <= $p <= 1
+            };
+        }
+    }
+}
+group 'extreme noncentral parameters', @extreme;
+
+my @central;
+for 1e-300, 1e-8, 1e8, 1e300 -> $a {
+    for 1e-300, 1e-8, 1e8, 1e300 -> $b {
+        @central.push: "qbeta $a $b" => { my $v = one('qbeta', 1e-10, %(:shape1($a), :shape2($b))); $v.isNaN || 0 <= $v <= 1 };
+        @central.push: "qf $a $b" => { my $v = one('qf', 1e-10, %(:df1($a), :df2($b))); $v.isNaN || $v >= 0 };
+        @central.push: "qt $a" => { one('qt', 0.3e0, %(:df($a))); True };
+    }
+}
+group 'extreme central parameters', @central;
+
+done-testing;
