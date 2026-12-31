@@ -52,9 +52,9 @@ endif()
 string(REGEX MATCHALL "[a-zA-Z0-9_]+\\.c" MATH_SOURCES "${SOURCE_SECTION}")
 list(REMOVE_ITEM MATH_SOURCES snorm.c)
 list(TRANSFORM MATH_SOURCES PREPEND "${R_SOURCE}/src/nmath/")
-add_library(rmath-raku SHARED native/bridge.c ${MATH_SOURCES})
+add_library(rmath-raku SHARED native/bridge.c native/accurate-pow.c ${MATH_SOURCES})
 target_compile_definitions(rmath-raku PRIVATE MATHLIB_STANDALONE HAVE_CONFIG_H)
-target_compile_options(rmath-raku PRIVATE -fno-fast-math -fwrapv -fno-strict-aliasing
+target_compile_options(rmath-raku PRIVATE -fno-fast-math -ffp-contract=off -fwrapv -fno-strict-aliasing
   -include "${CMAKE_CURRENT_SOURCE_DIR}/native/kernel-bridge.h")
 target_include_directories(rmath-raku PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" native
   "${R_SOURCE}/src/include" "${R_SOURCE}/src/nmath")

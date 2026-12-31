@@ -1,3 +1,4 @@
+# Computed outside the project with mpmath (60+ digits) and SciPy;
 # mpmath 1.4.1; group, function, arguments, options, value, tolerance
 norm	dnorm	-37.5		1.7282337322841054e-306	1e-13
 norm	dnorm	-37.5	log=1.0	-704.0439385332047	1e-13

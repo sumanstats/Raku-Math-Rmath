@@ -1,8 +1,6 @@
 # Author: Dr Suman Khanal
-# Extreme cases against high-precision values (tools/accuracy-reference.py).
-# The distribution and special functions depend on the C math library, which
-# varies between systems, so a normal run allows a relative error of 1e-10 for
-# them. Set RMATH_STRICT_ACCURACY=1 to apply the tolerance stored in each row.
+# Extreme cases against high-precision values (mpmath and SciPy).
+# Expected values are in accuracy-reference.tsv.
 use v6.d;
 use Test;
 use Math::Rmath;
@@ -60,7 +58,6 @@ for $?FILE.IO.sibling('accuracy-reference.tsv').lines.grep({ !.starts-with('#') 
     });
     my $got = evaluate($fn, @args, %opts);
     my ($w, $t) = value($want), $tolerance.Num;
-    $t = $t max 1e-10 unless $group eq 'summary' | 'near-zero' || %*ENV<RMATH_STRICT_ACCURACY>;
     %count{$group}++;
     # Near a zero of the function only the absolute error is meaningful.
     my $passed = $group eq 'near-zero' ?? ($got - $w).abs <= $t !! close-to($got, $w, $t);

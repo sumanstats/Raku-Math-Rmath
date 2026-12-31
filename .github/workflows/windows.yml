@@ -8,3 +8,8 @@ jobs:
     uses: ./.github/workflows/raku.yml
     with:
       os: windows-latest
+  msvcrt:
+    uses: ./.github/workflows/raku.yml
+    with:
+      os: windows-latest
+      msystem: MINGW64

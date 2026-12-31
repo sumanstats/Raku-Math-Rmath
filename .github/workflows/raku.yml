@@ -7,12 +7,13 @@ on:
       os:
         required: true
         type: string
+      # Windows toolchain: UCRT64 (current) or MINGW64 (older msvcrt).
+      msystem:
+        default: UCRT64
+        type: string
 jobs:
   native:
     runs-on: ${{ inputs.os }}
-    env:
-      # Math libraries differ; hold only Linux to the exact accuracy tolerances.
-      RMATH_STRICT_ACCURACY: ${{ inputs.os == 'ubuntu-latest' && '1' || '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: Raku/setup-raku@v1
@@ -45,9 +46,12 @@ jobs:
       - uses: msys2/setup-msys2@v2
         if: runner.os == 'Windows'
         with:
-          msystem: UCRT64
+          msystem: ${{ inputs.msystem }}
           path-type: inherit
-          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja
+          install: >-
+            ${{ inputs.msystem == 'MINGW64'
+            && 'mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja'
+            || 'mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja' }}
       - name: Build and test Unix
         if: runner.os != 'Windows'
         working-directory: ${{ env.MODULE_DIR }}
@@ -72,5 +76,5 @@ jobs:
           raku -I"inst#$PWD/build/ci-installed" -e 'use Math::Rmath; die unless runif(1, :rng(RNG.new(:seed(123)))).to_scalar == 0.28757752012461424e0'
       - uses: actions/upload-artifact@v4
         with:
-          name: rmath-raku-${{ runner.os }}-${{ runner.arch }}
+          name: rmath-raku-${{ runner.os }}-${{ runner.arch }}-${{ inputs.msystem }}
           path: ${{ env.MODULE_DIR }}/resources/libraries/*

@@ -1,0 +1,48 @@
+# Author: Dr Suman Khanal
+# Every d, p and q function at infinities, zeros, the smallest and largest
+# doubles, NaN and invalid parameters. Expected values are in edge-reference.tsv;
+# invalid parameters and probabilities must raise X::Rmath::Domain.
+use v6.d;
+use Test;
+use Math::Rmath;
+
+sub value(Str $s) {
+    given $s { when 'NaN' { NaN }; when 'Inf' { Inf }; when '-Inf' { -Inf }; default { $s.Num } }
+}
+
+my %bad;
+my %count;
+for $?FILE.IO.sibling('edge-reference.tsv').lines.grep({ !.starts-with('#') }) -> $line {
+    my ($fn, $x, $named, $want) = $line.split("\t");
+    my %named = $named.split(';').map({
+        my ($k, $v) = .split('=');
+        $k => $k eq 'lower_tail' | 'log_p' | 'log' ?? $v.Int !! value($v)
+    });
+    my &call = ::('&' ~ $fn);
+    my $got;
+    my $error;
+    {
+        $got = call(value($x), |%named).at(0);
+        CATCH { default { $error = $_ } }
+    }
+    %count{$fn}++;
+    my $same = do if $want eq 'error' {
+        $error ~~ X::Rmath::Domain
+    } elsif $error.defined || $got === NA {
+        False
+    } else {
+        my $w = value($want);
+        $w.isNaN ?? $got.isNaN
+            !! $got.isNaN ?? False
+            !! $w == 0 || $w == Inf || $w == -Inf ?? $got == $w
+            !! ($got - $w).abs <= 1e-13 * $w.abs
+    };
+    %bad{$fn}.push("{$fn}($x, $named): got {$error.defined ?? $error.message !! $got.Str}, expected $want")
+        unless $same;
+}
+for %count.keys.sort -> $fn {
+    my @bad = |(%bad{$fn} // ());
+    ok !@bad, "$fn: {%count{$fn}} edge cases";
+    diag $_ for @bad.head(8);
+}
+done-testing;

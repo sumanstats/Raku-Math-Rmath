@@ -47,6 +47,7 @@ RK_API const char *rkm_last_error(void) { return rkm_error; }
 RK_API int rkm_abi_version(void) { return 1; }
 RK_API double rkm_scalbn(double x,int n) { return scalbn(x,n); }
 RK_API int rkm_exponent(double x) { int n=0; frexp(x,&n); return n; }
+/* R's special cases; its finite powers go through rkm_accurate_pow. */
 RK_API double rkm_power(double x,double y) { return R_pow(x,y); }
 /* Floored remainder: the result takes the sign of the divisor, as R's %%.
  * fmod is exact and needs no long double, whose width differs by platform. */

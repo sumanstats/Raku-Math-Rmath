@@ -51,9 +51,6 @@ R 4.6.2 Mathlib C sources and a thin language-neutral C ABI bridge.
 │   ├── test.raku                 # Runs all t/*.rakutest files in order
 │   ├── update-usage.raku         # Regenerates or checks (--check) USAGE.md argument tables
 │   ├── update-readme.raku        # Regenerates or checks README.md from README.rakudoc
-│   ├── r-reference.R             # Regenerates t/r-reference.tsv using R 4.6.2
-│   ├── accuracy-reference.py     # Regenerates t/accuracy-reference.tsv (needs mpmath, scipy)
-│   └── r-arithmetic.R            # Regenerates t/r-arithmetic.tsv (operators and summaries) using R
 └── t/
     ├── 01-api.rakutest           # Exports, calling conventions, reference fixtures
     ├── 02-vectors.rakutest       # MathVector arithmetic, views, NA/NaN, summaries, sorting
@@ -65,11 +62,16 @@ R 4.6.2 Mathlib C sources and a thin language-neutral C ABI bridge.
     │                             #   R-style seq, C-boundary NULL safety, 10k stack safety
     ├── 08-public-api-examples.rakutest # Executes every ```raku block in README/USAGE/API &
     │                             #   verifies 100% public-function example coverage
-    ├── 09-r-4.6.2-conformance.rakutest # 86+ exact R 4.6.2 reference checks + live RMATH_RSCRIPT
+    ├── 09-r-4.6.2-conformance.rakutest # 86+ exact R 4.6.2 reference checks + no R needed to run
     ├── 10-adversarial-invariants.rakutest # Numerical invariants, state and C ABI abuse
     ├── 11-regressions.rakutest   # One test per fixed defect
     ├── 12-arithmetic.rakutest    # Operators and summaries on edge values vs R
-    └── 13-accuracy.rakutest      # Extreme cases vs high-precision references
+    ├── 13-accuracy.rakutest      # Extreme cases vs high-precision references
+    ├── 14-power.rakutest         # Correctly rounded **, no tolerance
+    └── 15-edge-cases.rakutest    # d/p/q functions at boundaries and invalid input
+
+    Expected values live in t/*.tsv. No R or Python is needed; do not replace
+    a value with module output just to make a test pass.
 ```
 
 ## 2. How to contribute
@@ -158,11 +160,7 @@ ecosystem (`zef:sumankhanal` via `fez`):
    raku tools/test.raku
    raku -Ilib examples/EXAMPLES.raku
    ```
-   If R 4.6.2 is installed locally, also run with live R verification:
-   ```sh
-   RMATH_RSCRIPT=/path/to/R-4.6.2/bin/Rscript raku tools/test.raku
-   ```
-   Confirm every test file (`01` through `13`, including all `README.md`, `USAGE.md`, and `API.md` example blocks and 100% public-function coverage) passes with zero failures.
+   Confirm every test file (`01` through `15`, including all `README.md`, `USAGE.md`, and `API.md` example blocks and 100% public-function coverage) passes with zero failures.
 
 4. **Check formatting, hygiene, and Git status:**
    ```sh

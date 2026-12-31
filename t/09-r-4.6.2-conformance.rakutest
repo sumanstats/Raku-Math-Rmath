@@ -98,19 +98,4 @@ for @cases -> ($name, $got, $want) {
     ok ($got - $want).abs <= $tol, "$name matches R 4.6.2 ($got vs $want)";
 }
 
-# Optional live Rscript cross-check when RMATH_RSCRIPT is configured
-if %*ENV<RMATH_RSCRIPT> -> $rscript {
-    my $proc = run $rscript, '-e', q:to/END/, :out, :err;
-    cat(paste(R.version$major, R.version$minor, sep="."), "\n", sep="")
-    set.seed(42, kind="Mersenne-Twister", normal.kind="Inversion")
-    cat(sprintf("%.17g", rnorm(1)), "\n", sep="")
-    cat(sprintf("%.17g", cor(c(1,2,2,3,3,3,4), c(5,3,3,4,2,2,1), method="kendall")), "\n", sep="")
-    END
-    is $proc.exitcode, 0, 'live RMATH_RSCRIPT executes cleanly';
-    my @lines = $proc.out.slurp-rest.lines;
-    is @lines[0], '4.6.2', 'live R runtime is 4.6.2';
-    is-approx rnorm(1, :rng(RNG.new(:seed(42)))).to_scalar, @lines[1].Num, 1e-14, 'live R 4.6.2 rnorm(1) matches';
-    is-approx kendall_correlation_coef(mv(1,2,2,3,3,3,4), mv(5,3,3,4,2,2,1)).to_scalar, @lines[2].Num, 1e-14, 'live R 4.6.2 tied Kendall matches';
-}
-
 done-testing;

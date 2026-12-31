@@ -1,5 +1,5 @@
 # Author: Dr Suman Khanal
-# Element-wise operators and summaries compared with R (tools/r-arithmetic.R).
+# Element-wise operators and summaries compared with R (expected values: r-arithmetic.tsv).
 use v6.d;
 use Test;
 use Math::Rmath;
@@ -51,11 +51,8 @@ for $?FILE.IO.sibling('r-arithmetic.tsv').lines.grep({ !.starts-with('#') }) -> 
         when .starts-with('cor.') { mv(cor($x, $y, :method(.substr(4)))) }
         default { $x."$_"() }
     };
-    # Exact results are required, except for summaries, which round more than
-    # once, and powers, which come from the C math library. Some Windows
-    # libraries are off by more than 1e-14 for very large or small arguments.
-    my $tolerance = $fn eq '**' ?? 1e-13
-        !! (%operator{$fn}:exists) || $fn eq 'cumsum' ?? 0 !! 1e-14;
+    # Operators and cumsum must be exact; summaries round more than once.
+    my $tolerance = (%operator{$fn}:exists) || $fn eq 'cumsum' ?? 0 !! 1e-14;
     my @got = $got.list;
     # The values that result $i was computed from.
     my &inputs = -> $i { %operator{$fn}:exists ?? ($x.at($i), $y.at($i)) !! $x.list };
@@ -79,8 +76,7 @@ for $?FILE.IO.sibling('r-arithmetic.tsv').lines.grep({ !.starts-with('#') }) -> 
 }
 
 # Exact values where R rounds more than once or overflows.
-is-approx (mv(1e0 / 3e0) ** 3).at(0), 0.037037037037037035e0, 'cube of one third',
-    :rel-tol(1e-15);
+is (mv(1e0 / 3e0) ** 3).at(0).Str, 0.03703703703703703e0.Str, 'cube of one third';
 is-approx var(mv(1e15 + 1, 1e15 + 2, 1e15 + 4)).at(0), 7e0 / 3e0, 'variance with a large offset',
     :rel-tol(1e-15);
 ok sd(mv(1e200, 2e200, 4e200)).at(0) < Inf, 'sd of huge values stays finite';

@@ -1,0 +1,43 @@
+# Author: Dr Suman Khanal
+# ** must give the correctly rounded result on every platform: these tests
+# allow no tolerance. Expected values are in pow-reference.tsv.
+use v6.d;
+use Test;
+use Math::Rmath;
+
+sub value(Str $s) {
+    given $s { when 'NaN' { NaN }; when 'Inf' { Inf }; when '-Inf' { -Inf }; default { $s.Num } }
+}
+# Str tells -0 from 0 and prints the shortest form that reads back exactly.
+sub power($x, $y) { (mv($x) ** $y).at(0).Str }
+
+my @bad;
+my $count = 0;
+for $?FILE.IO.sibling('pow-reference.tsv').lines.grep({ !.starts-with('#') }) -> $line {
+    my ($x, $y, $want) = $line.split("\t").map(&value);
+    my $got = power($x, $y);
+    $count++;
+    @bad.push("$x ** $y: got $got, expected $want") unless $got eq $want.Str;
+}
+ok !@bad, "$count powers are correctly rounded";
+diag $_ for @bad.head(10);
+
+# Zeros and infinities follow R, which differs from IEEE 754 for some signs.
+is power(0e0, -1), 'Inf', '0 ** -1';
+is power(-0e0, -1), 'Inf', '-0 ** -1';
+is power(-0e0, 3), '0', '-0 ** 3';
+is power(-Inf, 3), '-Inf', '-Inf ** 3';
+is power(-Inf, 2), 'Inf', '-Inf ** 2';
+is power(-Inf, -3), '0', '-Inf ** -3';
+is power(Inf, -0.5), '0', 'Inf ** -0.5';
+is power(-1, Inf), 'NaN', '-1 ** Inf is NaN, as in R';
+is power(0.5e0, -Inf), 'Inf', '0.5 ** -Inf';
+is power(2, -Inf), '0', '2 ** -Inf';
+is power(-8, 1e0 / 3e0), 'NaN', 'negative ** fraction';
+is power(1, NaN), '1', '1 ** NaN';
+is power(NaN, 0), '1', 'NaN ** 0';
+is power(-1, 1e308), '1', '-1 ** huge even number';
+is power(-1, -1e308), '1', '-1 ** huge negative even number';
+is power(-1, 9007199254740991e0), '-1', '-1 ** largest odd integer';
+is power(1e0, 1e308), '1', '1 ** huge';
+done-testing;

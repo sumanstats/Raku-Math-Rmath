@@ -940,9 +940,8 @@ keep `Registry.rakumod`, `native/dispatch.inc`, the wrappers in `Rmath.rakumod`
 and the API catalog in step, then run `raku tools/update-usage.raku --check`.
 
 If mathematical behavior or stream consumption changes, regenerate the
-appropriate reference fixtures using the contributor tools and independently
-verify them. `t/reference.tsv` holds recorded reference values;
-`tools/r-reference.R` needs the explicitly supported R runtime. Do not replace
+appropriate reference files and independently verify them. Expected values are
+stored in `t/*.tsv`; R and Python are not needed to run the tests. Do not replace
 expected values with new module output simply to make a failure disappear.
 Review API/DESIGN/USAGE descriptions of any intentional behavior change.
 
