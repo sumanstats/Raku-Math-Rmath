@@ -1,6 +1,6 @@
 Revision history for Raku Math::Rmath (Author: Dr Suman Khanal)
 
-0.83  2026-12-29
+0.83  2026-12-31
     Fixed: installation failed on some Windows systems because two tests of
     ** expected more precision than the C math library there provides. The
     precision of ** depends on that library.
