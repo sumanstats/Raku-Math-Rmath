@@ -34,6 +34,7 @@ R 4.6.2 Mathlib C sources and a thin language-neutral C ABI bridge.
 │   ├── bridge.c                  # Standalone C ABI (OS mutex, NULL/error guards, RNG contexts,
 │   │                             #   dispatch entry, multinom, exact reductions, native order)
 │   ├── accurate-pow.c, .h        # Correctly rounded power, used by ** and Mathlib
+│   ├── pow-tables.h              # Arm's pow tables, licence in vendor/arm/
 │   ├── kernel-bridge.h           # Redirects Mathlib exit() and pow()
 │   ├── dispatch.inc              # Generated native operation switch table & arity/random tables
 │   ├── rng-kernels.inc           # Extracted R uniform RNG kernels
@@ -81,7 +82,7 @@ R 4.6.2 Mathlib C sources and a thin language-neutral C ABI bridge.
 
 ### Prerequisites
 
-Install **Rakudo (MoarVM)**, **GCC** (Homebrew GCC on macOS, MinGW-w64 UCRT64 on
+Install **Rakudo (MoarVM)**, **GCC** (Homebrew GCC on macOS, MinGW-w64 on
 Windows), **CMake 3.20+**, **Ninja**, and **zef**, with all tools on `PATH`.
 
 ### Local development loop

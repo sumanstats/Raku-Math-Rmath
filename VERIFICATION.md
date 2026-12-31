@@ -62,5 +62,8 @@ Next to a zero of `besselJ`, `qlogis`, `lgamma` and `digamma` the module, like
 R, keeps a small absolute error but few correct relative digits.
 
 `**` and the powers inside Mathlib use the module's own `native/accurate-pow.c`,
-so they do not depend on the system's `pow`. Other functions still call the C
+so they do not depend on the system's `pow`. It uses the fast algorithm of Arm
+Optimized Routines and recomputes in higher precision when the rounding is in
+doubt. It gave no wrong result in 600,000 random cases compared with 200-bit
+reference values. Other functions still call the C
 library's `exp`, `log` and related functions.

@@ -261,13 +261,22 @@ The host shared library is written to `resources/libraries/`:
 
 * Linux: `librmath-raku.so`
 * macOS: `librmath-raku.dylib`
-* Windows (MinGW-w64 UCRT64): `rmath-raku.dll`
+* Windows (MinGW-w64): `rmath-raku.dll`
 
 These are platform-specific binaries — never copy a Linux `.so` onto macOS or
 Windows. On macOS, point `CC` to Homebrew GCC (for example
 `CC=gcc-15 raku tools/build.raku`) rather than `/usr/bin/gcc` (Apple Clang). On
-Windows, run from an MSYS2 UCRT64 shell with MinGW-w64 GCC, CMake, Ninja, and
-Rakudo on `PATH`.
+Windows, put a MinGW-w64 GCC, CMake, Ninja and Rakudo on `PATH`.
+
+### Installing from Git Bash on Windows
+
+`zef install` can stop with `something went wrong extracting` in Git Bash. Its
+GNU `tar` reads the backslashes in zef's folder names as escape sequences.
+Install from PowerShell or `cmd`, or turn that off for one command:
+
+```sh
+TAR_OPTIONS=--no-unquote zef install Math::Rmath
+```
 
 Neither R nor a system `libRmath` is required to build, install, or
 use this module.
@@ -285,4 +294,4 @@ Every module, class, method and function carries RakuDoc. Read it with
 * [DESIGN.md](DESIGN.md): architecture, memory ownership, NativeCall ABI, RNG safety, and numerical policy.
 * [CONTRIBUTION.md](CONTRIBUTION.md): module layout, how to contribute, and the step-by-step pre-release checklist.
 * [VERIFICATION.md](VERIFICATION.md): verification methodology and R 4.6.2 reference checks.
-* [LICENSE](LICENSE): GPL-2.0-or-later; vendored R Mathlib files retain their upstream notices.
+* [LICENSE](LICENSE): GPL-2.0-or-later; vendored R Mathlib files and Arm's pow code (MIT) retain their upstream notices.

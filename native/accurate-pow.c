@@ -1,12 +1,18 @@
 /* Correctly rounded x^y in practice, independent of the C library's pow, exp
  * and log, whose accuracy differs between systems. GPL-2-or-later.
  *
- * ln x and exp are evaluated in double-double arithmetic (about 32 digits)
- * using only +, -, *, / and exact scaling, so every IEEE binary64 platform
- * gets the same result. Compile with -ffp-contract=off: a fused multiply-add
- * would break the error-free transformations. */
+ * Two steps. The fast one is the algorithm of Arm Optimized Routines, also used
+ * by glibc: a table-based logarithm and exponential with about 2^-57 relative
+ * error before the final rounding. When that error could change the result,
+ * ln x and exp are evaluated again in double-double arithmetic (about 32
+ * digits). Both use only +, -, *, / and exact scaling, so every IEEE binary64
+ * platform gets the same result. Compile with -ffp-contract=off: a fused
+ * multiply-add would break the error-free transformations. */
 #include <math.h>
+#include <stdint.h>
+#include <string.h>
 #include "accurate-pow.h"
+#include "pow-tables.h"
 
 typedef struct { double hi, lo; } dd;
 
@@ -101,6 +107,68 @@ static double exp_dd(dd t, double sign) {
     return sign * scalbn(units, -1074);
 }
 
+static uint64_t bits_of(double x) { uint64_t u; memcpy(&u, &x, sizeof u); return u; }
+static double double_of(uint64_t u) { double x; memcpy(&x, &u, sizeof x); return x; }
+
+/* ax^y for finite ax > 0 and finite y, following pow.c of Arm Optimized
+ * Routines (Copyright (c) 2018-2020, Arm Limited, MIT licence). Returns 0,
+ * leaving the case to the slow path, when the result is near the ends of the
+ * range or too close to halfway between two doubles to be sure of. */
+static int fast_pow(double ax, double y, double *result) {
+    if (!(fabs(y) >= 0x1p-65 && fabs(y) < 0x1p63)) return 0;
+    uint64_t ix = bits_of(ax);
+    if (ix >> 52 == 0) { /* normalise a subnormal */
+        ix = bits_of(ax * 0x1p52);
+        ix -= 52ULL << 52;
+    }
+
+    /* ln ax = hi + lo: ax = 2^k z, with z near c from the table. */
+    uint64_t tmp = ix - 0x3fe6955500000000ULL;
+    int i = (tmp >> 45) % 128;
+    double kd = (double)((int64_t)tmp >> 52);
+    uint64_t iz = ix - (tmp & 0xfffULL << 52);
+    double z = double_of(iz);
+    double zhi = double_of((iz + (1ULL << 31)) & (~0ULL << 32)), zlo = z - zhi;
+    double rhi = zhi * LOG_TABLE[i].invc - 1.0, rlo = zlo * LOG_TABLE[i].invc;
+    double r = rhi + rlo;
+    double t1 = kd * LOG_LN2HI + LOG_TABLE[i].logc, t2 = t1 + r;
+    double lo1 = kd * LOG_LN2LO + LOG_TABLE[i].logctail, lo2 = t1 - t2 + r;
+    const double *A = LOG_POLY;
+    double ar = A[0] * r, ar2 = r * ar, ar3 = r * ar2;
+    double arhi = A[0] * rhi, arhi2 = rhi * arhi;
+    double high = t2 + arhi2;
+    double lo3 = rlo * (ar + arhi), lo4 = t2 - high + arhi2;
+    double p = ar3 * (A[1] + r * A[2] + ar2 * (A[3] + r * A[4] + ar2 * (A[5] + r * A[6])));
+    double low = lo1 + lo2 + lo3 + lo4 + p;
+    double hi = high + low, lo = high - hi + low;
+
+    /* y ln ax = ehi + elo */
+    double yhi = double_of(bits_of(y) & (~0ULL << 27)), ylo = y - yhi;
+    double lhi = double_of(bits_of(hi) & (~0ULL << 27)), llo = hi - lhi + lo;
+    double ehi = yhi * lhi, elo = ylo * lhi + y * llo;
+    if (!(fabs(ehi) >= 0x1p-54 && fabs(ehi) < 700)) return 0;
+
+    /* exp: 2^(k/128) exp(r) = scale * (1 + t) */
+    double shifted = EXP_INVLN2N * ehi + EXP_SHIFT;
+    uint64_t ki = bits_of(shifted);
+    shifted -= EXP_SHIFT;
+    double x = ehi + shifted * EXP_NEGLN2HIN + shifted * EXP_NEGLN2LON + elo;
+    int idx = 2 * (ki % 128);
+    double tail = double_of(EXP_TABLE[idx]);
+    double scale = double_of(EXP_TABLE[idx + 1] + (ki << 45));
+    double x2 = x * x;
+    double t = tail + x + x2 * (EXP_POLY[0] + x * EXP_POLY[1])
+        + x2 * x2 * (EXP_POLY[2] + x * EXP_POLY[3]);
+
+    /* Accept only if both ends of the error interval round to the same value. */
+    double product = scale * t;
+    double error = scale * (0x1p-57 + fabs(ehi) * 0x1p-67);
+    double below = scale + (product - error), above = scale + (product + error);
+    if (below != above) return 0;
+    *result = below;
+    return 1;
+}
+
 /* Binary digits needed for the significand of finite non-zero x. */
 static int significant_bits(double x) {
     int e, bits = 53;
@@ -135,6 +203,8 @@ double rkm_accurate_pow(double x, double y) {
         for (int i = 1; i < (int)y; i++) result = mul(result, (dd){ax, 0});
         if (result.hi > 0x1p-960 && result.hi < 0x1p960) return sign * result.hi;
     }
+    double fast;
+    if (fast_pow(ax, y, &fast)) return sign * fast;
     dd logarithm = log_dd(ax);
     double estimate = y * logarithm.hi;
     if (estimate > 710) return sign * INFINITY;

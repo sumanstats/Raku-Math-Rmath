@@ -1,4 +1,13 @@
-# Vendored R sources
+# Third-party sources
+
+## Arm Optimized Routines
+
+`native/pow-tables.h` holds the constants and tables of `pow` from
+[Arm Optimized Routines](https://github.com/ARM-software/optimized-routines)
+v24.01, and the fast step in `native/accurate-pow.c` follows its `math/pow.c`.
+They are used under the MIT licence; see `arm/LICENSE`.
+
+## Vendored R sources
 
 * R release: **4.6.2**, SVN revision **90784**, 2026-10-29.
 * Official release archive:
