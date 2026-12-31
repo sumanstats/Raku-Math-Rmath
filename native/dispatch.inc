@@ -17,7 +17,7 @@ static double rkm_dispatch(int op,const double *a,int lt,int lp) {
  case 11: return rgamma(a[0],a[1]);
  case 12: return dbeta(a[0],a[1],a[2],lp);
  case 13: return pbeta(a[0],a[1],a[2],lt,lp);
- case 14: return rk_qbeta(a[0],a[1],a[2],lt,lp);
+ case 14: return qbeta(a[0],a[1],a[2],lt,lp);
  case 15: return rbeta(a[0],a[1]);
  case 16: return dlnorm(a[0],a[1],a[2],lp);
  case 17: return plnorm(a[0],a[1],a[2],lt,lp);
@@ -86,7 +86,7 @@ static double rkm_dispatch(int op,const double *a,int lt,int lp) {
  case 80: return dnbeta(a[0],a[1],a[2],a[3],lp);
  case 81: return rk_pnbeta(a[0],a[1],a[2],a[3],lt,lp);
  case 82: return rk_qnbeta(a[0],a[1],a[2],a[3],lt,lp);
- case 83: return dnf(a[0],a[1],a[2],a[3],lp);
+ case 83: return rk_dnf(a[0],a[1],a[2],a[3],lp);
  case 84: return rk_pnf(a[0],a[1],a[2],a[3],lt,lp);
  case 85: return rk_qnf(a[0],a[1],a[2],a[3],lt,lp);
  case 86: return rk_dnt(a[0],a[1],a[2],lp);

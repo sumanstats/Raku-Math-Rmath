@@ -177,40 +177,15 @@ static double nbeta_logit_quantile(double p,double a,double b,double ncp,int low
     return (lo+hi)/2;
 }
 
-/* True when the tail at y (w = 1 - y) does not reproduce p. */
-static int beta_misses(double y,double w,double a,double b,double p,int lower,int logp) {
-    double direct=logp ? p : log(p), other=logp ? log1mexp(-p) : log1p(-p);
-    if(other<direct) { lower=!lower; direct=other; }
-    double got=y<=0.5 ? pbeta(y,a,b,lower,1) : pbeta(w,b,a,!lower,1);
-    return !(fabs(got-direct)<=1e-11);
-}
-static int beta_checks(double p,double a,double b,int logp) {
-    return a>0 && b>0 && a<=2e5 && b<=2e5 && (logp ? p<0 && isfinite(p) : p>0 && p<1);
-}
-static double rk_qbeta(double p,double a,double b,int lower,int logp) {
-    double y=qbeta(p,a,b,lower,logp);
-    if(beta_checks(p,a,b,logp) && y>1e-300 && y<1-1e-9 && beta_misses(y,1-y,a,b,p,lower,logp))
-        return logistic(nbeta_logit_quantile(p,a,b,0,lower,logp));
-    return y;
-}
-
 /* R computes qf as 1/qbeta(..) - 1, which cancels when the quantile is small
  * (qf(1e-10, 1, 1) gave 0). There the other beta variable is small and can be
- * used directly. Either way the result is checked, because qbeta can be far
- * off for tiny probabilities. */
+ * used directly. */
 static double rk_qf(double p,double df1,double df2,int lower,int logp) {
-    double a=df1/2, b=df2/2;
-    if(!(df1>0 && df2>0 && df1<=4e5 && df2<=4e5 && (logp ? p<=0 : p>=0 && p<=1)))
-        return qf(p,df1,df2,lower,logp);
-    double z=qbeta(p,a,b,lower,logp), result;
-    if(z>=0 && z<=0.5) result=z/(1-z)*(df2/df1);
-    else result=qf(p,df1,df2,lower,logp);
-    if(beta_checks(p,a,b,logp) && result>1e-290 && result<1e290) {
-        double r=result*(df1/df2);
-        if(beta_misses(r/(1+r),1/(1+r),a,b,p,lower,logp))
-            return (df2/df1)*exp(nbeta_logit_quantile(p,a,b,0,lower,logp));
+    if(df1>0 && df2>0 && df1<=4e5 && df2<=4e5 && (logp ? p<=0 : p>=0 && p<=1)) {
+        double z=qbeta(p,df1/2,df2/2,lower,logp);
+        if(z>=0 && z<=0.5) return z/(1-z)*(df2/df1);
     }
-    return result;
+    return qf(p,df1,df2,lower,logp);
 }
 
 static double rk_pnbeta(double x,double a,double b,double ncp,int lower,int logp) {
@@ -300,14 +275,23 @@ static int nct_covers(double df,double ncp) {
  * when this one is close to 1. */
 static double nct_tail(double t,double df,double ncp,int lower) {
     NcT n={t,df,ncp,lower?0:1};
+    /* The integral does not settle for a vanishing df: use pnt() there. */
+    if(df<0.01) return pnt(t,df,ncp,lower,1);
     double r=nct_log(&n);
     if(r>-M_LN2) { n.kind=lower?1:0; r=log1mexp(-fmin(nct_log(&n),-DBL_MIN)); }
     return r;
 }
 static double rk_pnt(double t,double df,double ncp,int lower,int logp) {
+    /* Standalone pnt() returns 1 for a NaN argument. */
+    if(isnan(t) || isnan(df) || isnan(ncp)) return t+df+ncp;
     if(!(nct_covers(df,ncp) && fabs(t)<1e150)) return pnt(t,df,ncp,lower,logp);
     double r=nct_tail(t,df,ncp,lower);
     return logp ? r : exp(r);
+}
+/* dnf() gives NaN at infinity, where the density is zero. */
+static double rk_dnf(double x,double df1,double df2,double ncp,int logp) {
+    if(x==INFINITY && df1>0 && df2>0 && ncp>=0 && isfinite(ncp)) return logp ? -INFINITY : 0;
+    return dnf(x,df1,df2,ncp,logp);
 }
 static double rk_dnt(double t,double df,double ncp,int logp) {
     if(!(nct_covers(df,ncp) && fabs(t)<1e150)) return dnt(t,df,ncp,logp);
@@ -316,7 +300,8 @@ static double rk_dnt(double t,double df,double ncp,int logp) {
     return logp ? r : exp(r);
 }
 static double rk_qnt(double p,double df,double ncp,int lower,int logp) {
-    if(!(nct_covers(df,ncp) && (logp ? p<0 && isfinite(p) : p>0 && p<1)))
+    /* The bounded search below also covers a vanishing df, where qnt() loops. */
+    if(!(nct_covers(fmax(df,0.01),ncp) && df>0 && (logp ? p<0 && isfinite(p) : p>0 && p<1)))
         return qnt(p,df,ncp,lower,logp);
     double direct=logp ? p : log(p), other=logp ? log1mexp(-p) : log1p(-p);
     if(other<direct) { lower=!lower; direct=other; }

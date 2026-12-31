@@ -36,6 +36,7 @@ R 4.6.2 Mathlib C sources and a thin language-neutral C ABI bridge.
 │   ├── accurate-pow.c, .h        # Correctly rounded power, used by ** and Mathlib
 │   ├── pow-tables.h              # Arm's pow tables, licence in vendor/arm/
 │   ├── kernel-bridge.h           # Redirects Mathlib exit() and pow()
+│   ├── tails.h                   # Accurate tails replacing some Mathlib functions
 │   ├── dispatch.inc              # Generated native operation switch table & arity/random tables
 │   ├── rng-kernels.inc           # Extracted R uniform RNG kernels
 │   ├── knuth.inc                 # Extracted Knuth-TAOCP helpers
@@ -72,7 +73,9 @@ R 4.6.2 Mathlib C sources and a thin language-neutral C ABI bridge.
     ├── 12-arithmetic.rakutest    # Operators and summaries on edge values vs R
     ├── 13-accuracy.rakutest      # Extreme cases vs high-precision references
     ├── 14-power.rakutest         # Correctly rounded **, no tolerance
-    └── 15-edge-cases.rakutest    # d/p/q functions at boundaries and invalid input
+    ├── 15-edge-cases.rakutest    # d/p/q functions at boundaries and invalid input
+    ├── 16-tails.rakutest         # Tails and extremes against tails-reference.tsv
+    └── 17-limits.rakutest        # Boundaries, identities, NaN and extreme parameters
 
     Expected values live in t/*.tsv. No R or Python is needed; do not replace
     a value with module output just to make a test pass.

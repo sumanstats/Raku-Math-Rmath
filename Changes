@@ -6,6 +6,26 @@ Unreleased
     - qf() lost accuracy for small quantiles and could return 0:
       qf(1e-10, 1, 1) is now about 2.47e-20. R 4.6 still returns 0.
     - qhyper() was wrong for small upper-tail probabilities.
+    - Noncentral chi-squared: dchisq() could be off by 40%, and upper tails of
+      pchisq() and qchisq() lost digits.
+    - Noncentral beta, F and t: d, p and q now keep full precision in the tails.
+    - qt() with less than one degree of freedom lost digits or returned Inf in
+      the far tail, and its median was not exactly 0.
+    - pt(NaN, :ncp) returned 1, and df(Inf, :ncp) returned NaN instead of 0.
+    - Noncentral qt() never returned for a vanishingly small df.
+    - R's numerical warnings were printed to standard output; they now go to
+      standard error.
+
+    The corrected calculations are in native/tails.h. R's sources are unchanged.
+    Some are slower than R's, and a few results differ from R's.
+
+    Tests
+    - 16-tails (new): tail and extreme cases against mpmath and exact integer
+      arithmetic (tails-reference.tsv).
+    - 17-limits (new): boundaries, identities, NaN arguments and extreme
+      parameters.
+    - 11-regressions: warnings and prompt return.
+    - Four noncentral values in reference.tsv are now mpmath values.
 
 0.83  2026-12-31
     The public API is unchanged: no name, signature or default was added,

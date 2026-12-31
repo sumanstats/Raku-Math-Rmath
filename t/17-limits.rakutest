@@ -5,8 +5,10 @@
 use v6.d;
 use Test;
 use Math::Rmath;
+use Math::Rmath::Registry;
 
-sub one($fn, $x, %named) { ::('&' ~ $fn)($x, |%named).at(0) }
+# Looked up in the package: abs, sqrt, exp and log share names with built-ins.
+sub one($fn, $x, %named) { ::('Math::Rmath').WHO{"&$fn"}($x, |%named).at(0) }
 
 # Runs one group of checks; any exception or NA counts as a failure.
 sub group(Str $title, @checks) {
@@ -22,12 +24,54 @@ sub group(Str $title, @checks) {
         @bad.push("$label: took {(now - $start).fmt('%.1f')} s") if now - $start > 5;
     }
     ok !@bad, "$title: {@checks.elems} checks";
-    diag $_ for @bad.head(6);
+    diag $_ for @bad.head(40);
 }
 
 sub near($got, $want, $tolerance) {
     return False if $got === NA || $got.isNaN;
     $want == 0 || $want.abs == Inf ?? $got == $want !! ($got - $want).abs <= $tolerance * $want.abs
+}
+
+sub extreme-parameters() {
+    # Extreme parameters: a result, not a hang, and never a value outside the range.
+    my @extreme;
+    for 1e-300, 1e-8, 1e8, 1e300 -> $v {
+        for 1e-300, 1e-8, 1e3, 1e8, 1e300 -> $ncp {
+            for 'chisq' => %(:df($v), :$ncp), 'beta' => %(:shape1($v), :shape2(2e0), :$ncp),
+                'f' => %(:df1($v), :df2(3e0), :$ncp), 't' => %(:df($v), :$ncp) -> (:key($suffix), :value(%params)) {
+                @extreme.push: "{title($suffix, %params)}" => {
+                    my $p = one("p$suffix", 1.5e0, %params);
+                    my $d = one("d$suffix", 1.5e0, %params) if $suffix eq 'chisq' | 't';
+                    one("q$suffix", 0.3e0, %params);
+                    $p.isNaN || 0 <= $p <= 1
+                };
+            }
+        }
+    }
+    # R's own qnt() never returns for these.
+    for True, False -> $lower {
+        for -700e0, -1e-300 -> $log-p {
+            @extreme.push: "qt df=1e-300 ncp=37 log p=$log-p lower=$lower" =>
+                { one('qt', $log-p, %(:df(1e-300), :ncp(37e0), :log_p, lower_tail => $lower.Int)); True };
+        }
+    }
+    group 'extreme noncentral parameters', @extreme;
+
+    my @central;
+    for 1e-300, 1e-8, 1e8, 1e300 -> $a {
+        for 1e-300, 1e-8, 1e8, 1e300 -> $b {
+            @central.push: "qbeta $a $b" => { my $v = one('qbeta', 1e-10, %(:shape1($a), :shape2($b))); $v.isNaN || 0 <= $v <= 1 };
+            @central.push: "qf $a $b" => { my $v = one('qf', 1e-10, %(:df1($a), :df2($b))); $v.isNaN || $v >= 0 };
+            @central.push: "qt $a" => { one('qt', 0.3e0, %(:df($a))); True };
+        }
+    }
+    group 'extreme central parameters', @central;
+}
+
+if %*ENV<RMATH_LIMITS_CHILD> {
+    extreme-parameters();
+    done-testing;
+    exit;
 }
 
 # name suffix, parameters, lower end, upper end of the support, interior points
@@ -85,9 +129,15 @@ for @families -> ($suffix, %params, $low, $high, @points) {
         my $lower = { one($p, $x, %params) };
         my $upper = { one($p, $x, %(|%params, :!lower_tail)) };
         @checks.push: "tails add to 1 at $x" => { near($lower() + $upper(), 1e0, 1e-13) };
-        @checks.push: "log lower at $x" => { near(one($p, $x, %(|%params, :log_p)), log($lower()), 1e-11) };
-        @checks.push: "log upper at $x" =>
-            { near(one($p, $x, %(|%params, :log_p, :!lower_tail)), log($upper()), 1e-11) };
+        # Near 1 the logarithm follows from the other tail, not from a rounded value.
+        @checks.push: "log lower at $x" => {
+            my $want = $lower() > 0.5 ?? log1p(-$upper()).at(0) !! log($lower());
+            near(one($p, $x, %(|%params, :log_p)), $want, 1e-11)
+        };
+        @checks.push: "log upper at $x" => {
+            my $want = $upper() > 0.5 ?? log1p(-$lower()).at(0) !! log($upper());
+            near(one($p, $x, %(|%params, :log_p, :!lower_tail)), $want, 1e-11)
+        };
         # Invert through the smaller tail, which holds the information about x.
         for True, False -> $tail {
             my %o = |%params, lower_tail => $tail.Int;
@@ -134,31 +184,33 @@ group 'symmetry and exact points', [
     "qhyper empty urn"    => { one('qhyper', 1e-200, %(:m(0e0), :n(0e0), :k(0e0), :!lower_tail)) == 0 },
 ];
 
-# Extreme parameters: a result, not a hang, and never a value outside the range.
-my @extreme;
-for 1e-300, 1e-8, 1e8, 1e300 -> $v {
-    for 1e-300, 1e-8, 1e3, 1e8, 1e300 -> $ncp {
-        for 'chisq' => %(:df($v), :$ncp), 'beta' => %(:shape1($v), :shape2(2e0), :$ncp),
-            'f' => %(:df1($v), :df2(3e0), :$ncp), 't' => %(:df($v), :$ncp) -> (:key($suffix), :value(%params)) {
-            @extreme.push: "{title($suffix, %params)}" => {
-                my $p = one("p$suffix", 1.5e0, %params);
-                my $d = one("d$suffix", 1.5e0, %params) if $suffix eq 'chisq' | 't';
-                one("q$suffix", 0.3e0, %params);
-                $p.isNaN || 0 <= $p <= 1
-            };
-        }
+# A NaN argument, in any position, never produces a number.
+my @nan;
+for specs().grep({ !.<random> && .<mode> ne 'r' }) -> $spec {
+    my @names = $spec<params>.list;
+    my @valid = @names.map({ $_ eq 'x' | 'q' | 'p' | 'prob' ?? 0.5e0 !! 2e0 });
+    for ^@names.elems -> $i {
+        my @args = @valid;
+        @args[$i] = NaN;
+        my %named = (1 ..^ @names.elems).map({ @names[$_] => @args[$_] });
+        @nan.push: "{$spec<name>} {@names.join(',')} NaN in {@names[$i]}" => {
+            my $got;
+            { $got = one($spec<name>, @args[0], %named); CATCH { when X::Rmath::InvalidArgument { $got = NaN } } }
+            $got !=== NA && $got.isNaN
+        };
     }
 }
-group 'extreme noncentral parameters', @extreme;
+group 'NaN arguments', @nan;
 
-my @central;
-for 1e-300, 1e-8, 1e8, 1e300 -> $a {
-    for 1e-300, 1e-8, 1e8, 1e300 -> $b {
-        @central.push: "qbeta $a $b" => { my $v = one('qbeta', 1e-10, %(:shape1($a), :shape2($b))); $v.isNaN || 0 <= $v <= 1 };
-        @central.push: "qf $a $b" => { my $v = one('qf', 1e-10, %(:df1($a), :df2($b))); $v.isNaN || $v >= 0 };
-        @central.push: "qt $a" => { one('qt', 0.3e0, %(:df($a))); True };
-    }
+{
+    my %env = %*ENV, RMATH_LIMITS_CHILD => '1';
+    my @include = $*REPO.repo-chain.grep(CompUnit::Repository::FileSystem).map({ '-I' ~ .prefix });
+    # Discarded rather than piped: a full pipe would stall the child.
+    my $null = $*SPEC.devnull.IO.open(:w);
+    my $child = run $*EXECUTABLE.absolute, |@include, $?FILE, :%env, :out, :err($null);
+    my $out = $child.out.slurp(:close);
+    $null.close;
+    ok $child.exitcode == 0 && $out.contains('ok 2 - extreme central'), 'extreme parameters return promptly';
+    diag $_ for $out.lines.grep(*.starts-with('not ok'));
 }
-group 'extreme central parameters', @central;
-
 done-testing;

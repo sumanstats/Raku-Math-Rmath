@@ -31,7 +31,8 @@ Hosted Windows/macOS Actions were configured but not executed in this workspace.
 No actual .dll or .dylib was built on Linux, and no hosted pass is claimed.
 Their workflow jobs generate and upload the corresponding libraries.
 
-No ASan/UBSan/Valgrind pass was run for this Raku port. Functional/ownership
+No Valgrind pass was run. AddressSanitizer and UndefinedBehaviorSanitizer were
+run over the C code on Linux with hostile arguments. Functional/ownership
 regressions and successful installation do not prove absence of every native
 memory error. Raw NativeCall pointers remain a trusted interface.
 
@@ -61,13 +62,27 @@ of accuracy over the whole domain. Random number generators are not covered.
 Next to a zero of `besselJ`, `qlogis`, `lgamma` and `digamma` the module, like
 R, keeps a small absolute error but few correct relative digits.
 
-The module does not follow R in two places where R's quantiles are wrong at
-extremes: `qf` with a small quantile (R returns 0 for
-`qf(1e-10, :df1(1), :df2(1))`, the true value is about 2.47e-20) and `qhyper`
-with a small upper-tail probability. Both are computed in `native/bridge.c`.
-In 3,000 random cases each, compared with SciPy and mpmath for `qf` and exact
-arithmetic for `qhyper`, neither was wrong (relative error above 1e-10 for
-`qf`).
+The module does not follow R where R is inaccurate at extremes. The
+replacements are in `native/bridge.c` and `native/tails.h`; R's sources are
+unchanged.
+
+* `qf` with a small quantile (R returns 0 for `qf(1e-10, :df1(1), :df2(1))`;
+  the true value is about 2.47e-20).
+* `qhyper` with a small upper-tail probability.
+* `qt` with less than one degree of freedom.
+* Noncentral chi-squared (`d`, `p`, `q`), beta and F (`p`, `q`) and t
+  (`d`, `p`, `q`).
+* `pt(NaN, :ncp)` and `df(Inf, :ncp)`.
+
+`t/16-tails.rakutest` checks these against mpmath and exact integer arithmetic,
+and `t/17-limits.rakutest` checks boundaries and identities.
+
+R's own algorithms are still used for noncentral t with `df` below 0.01
+(cumulative probability and density) or above 1e7, or `ncp` beyond 1e4; for
+noncentral chi-squared, beta and F with `ncp` above 1e6; and for beta shapes
+above 1e6. Accuracy there has not been improved. In random comparisons, R's
+central `qbeta` was also only accurate to about 6 to 8 digits for some
+probabilities near 1e-300 with one shape of 1e5.
 
 `**` and the powers inside Mathlib use the module's own `native/accurate-pow.c`,
 so they do not depend on the system's `pow`. It uses the fast algorithm of Arm
