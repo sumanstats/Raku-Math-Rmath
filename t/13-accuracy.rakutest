@@ -3,7 +3,7 @@
 # Expected values are in accuracy-reference.tsv.
 use v6.d;
 use Test;
-use Math::Rmath;
+use Math::Rmath :DEFAULT, :math;
 use Math::Rmath::Registry;
 
 # Only the first argument of a Mathlib function is positional.

@@ -909,3 +909,201 @@ summary	spearman	1000000000000001.0,1000000000000002.0,1000000000000004.0,100000
 summary	spearman	1.0,2.0,2.0,1e+300,-1e+300 3.0,1.0,2.0,5.0,4.0		0.051298917604257706	1e-13
 summary	bicor	1000000000000001.0,1000000000000002.0,1000000000000004.0,1000000000000003.0,1000000000000009.0 1.0,2.0,4.0,3.0,5.0		0.9999294200520428	1e-13
 summary	bicor	1.0,2.0,3.0,4.0,100.0 2.0,1.0,4.0,3.0,-50.0		0.36812655989810084	1e-13
+unif	dunif	0.0 -1e+308 1e+308		5e-309	1e-13
+unif	dunif	0.0 -1e+308 1e+308	log=1.0	-709.889355822726	1e-13
+unif	dunif	1e+308 -1e+308 1e+308		5e-309	1e-13
+unif	dunif	1e+308 -1e+308 1e+308	log=1.0	-709.889355822726	1e-13
+unif	dunif	1.0 1.0 1.0000000000000002		4503599627370496.0	1e-13
+unif	dunif	1.0 1.0 1.0000000000000002	log=1.0	36.04365338911715	1e-13
+unif	punif	1e-300 0.0 1.0	lower_tail=1.0	1e-300	1e-13
+unif	punif	1e-300 0.0 1.0	lower_tail=0.0	1.0	1e-13
+unif	punif	1e-300 0.0 1.0	lower_tail=1.0;log_p=1.0	-690.7755278982137	1e-13
+unif	punif	0.9999999999999999 0.0 1.0	lower_tail=1.0	0.9999999999999999	1e-13
+unif	punif	0.9999999999999999 0.0 1.0	lower_tail=0.0	1.1102230246251565e-16	1e-13
+unif	punif	0.9999999999999999 0.0 1.0	lower_tail=1.0;log_p=1.0	-1.1102230246251565e-16	1e-13
+unif	punif	5e-324 0.0 1.0	lower_tail=1.0	5e-324	1e-13
+unif	punif	5e-324 0.0 1.0	lower_tail=0.0	1.0	1e-13
+unif	punif	5e-324 0.0 1.0	lower_tail=1.0;log_p=1.0	-744.4400719213812	1e-13
+unif	punif	0.0 -1e+308 1e+308	lower_tail=1.0	0.5	1e-13
+unif	punif	0.0 -1e+308 1e+308	lower_tail=0.0	0.5	1e-13
+unif	punif	0.0 -1e+308 1e+308	lower_tail=1.0;log_p=1.0	-0.6931471805599453	1e-13
+unif	punif	9e+307 -1e+308 1e+308	lower_tail=1.0	0.9500000000000001	1e-13
+unif	punif	9e+307 -1e+308 1e+308	lower_tail=0.0	0.04999999999999998	1e-13
+unif	punif	9e+307 -1e+308 1e+308	lower_tail=1.0;log_p=1.0	-0.051293294387550516	1e-13
+unif	punif	1.0000000000000002e+16 1e+16 1.0000000000000004e+16	lower_tail=1.0	0.5	1e-13
+unif	punif	1.0000000000000002e+16 1e+16 1.0000000000000004e+16	lower_tail=0.0	0.5	1e-13
+unif	punif	1.0000000000000002e+16 1e+16 1.0000000000000004e+16	lower_tail=1.0;log_p=1.0	-0.6931471805599453	1e-13
+unif	qunif	1e-300 0.0 1.0		1e-300	1e-13
+unif	qunif	0.25 -1e+308 1e+308		-5e+307	1e-13
+unif	qunif	0.75 -1e+308 1e+308		5e+307	1e-13
+unif	qunif	0.9999999999999999 0.0 1.0		0.9999999999999999	1e-13
+unif	qunif	5e-324 0.0 1e+300		4.940656458412466e-24	1e-13
+unif	qunif	-1e-300 0.0 1.0	log_p=1.0	1.0	1e-13
+lnorm	qlnorm	1e-300 0.0 1.0	lower_tail=1.0	8.140489241100185e-17	1e-12
+lnorm	qlnorm	1e-300 0.0 1.0	lower_tail=0.0	1.2284273959249778e+16	1e-12
+lnorm	qlnorm	1e-10 0.0 10.0	lower_tail=1.0	2.360736342231236e-28	1e-12
+lnorm	qlnorm	1e-10 0.0 10.0	lower_tail=0.0	4.2359664741504166e+27	1e-12
+lnorm	qlnorm	0.5 700.0 1.0	lower_tail=1.0	1.0142320547350045e+304	1e-12
+lnorm	qlnorm	0.5 700.0 1.0	lower_tail=0.0	1.0142320547350045e+304	1e-12
+lnorm	qlnorm	1e-20 -700.0 0.5	lower_tail=1.0	9.606630184166131e-307	1e-12
+lnorm	qlnorm	1e-20 -700.0 0.5	lower_tail=0.0	1.0119388347830407e-302	1e-12
+chisq	dchisq	1e-300 1.0		3.9894228040143267e+149	1e-13
+chisq	dchisq	1e-300 1.0	log=1.0	344.4688254159022	1e-13
+chisq	dchisq	1e-10 0.001		4942477.954185961	1e-13
+chisq	dchisq	1e-10 0.001	log=1.0	15.413377373558886	1e-13
+chisq	dchisq	10000.0 1000.0		0.0	1e-13
+chisq	dchisq	10000.0 1000.0	log=1.0	-3355.729595025591	1e-13
+chisq	dchisq	1400.0 3.0		1.471759173250022e-303	1e-13
+chisq	dchisq	1400.0 3.0	log=1.0	-697.296824775403	1e-13
+chisq	dchisq	1.0 300.0		1.1157098251671905e-306	1e-13
+chisq	dchisq	1.0 300.0	log=1.0	-704.4815476393193	1e-13
+chisq	qchisq	1e-300 10.0	lower_tail=1.0	5.210342169394704e-60	1e-12
+chisq	qchisq	1e-300 10.0	lower_tail=0.0	1427.7719561298886	1e-12
+chisq	qchisq	1e-10 3.0	lower_tail=1.0	5.20939762143448e-07	1e-12
+chisq	qchisq	1e-10 3.0	lower_tail=0.0	49.542155927523666	1e-12
+chisq	qchisq	0.5 1000.0	lower_tail=1.0	999.333412403381	1e-12
+chisq	qchisq	0.5 1000.0	lower_tail=0.0	999.333412403381	1e-12
+chisq	qchisq	0.999999 1.0	lower_tail=1.0	23.92812697687947	1e-12
+f	df	1e-200 3.0 5.0		2.366993065196159e-100	1e-12
+f	df	1e-200 3.0 5.0	log=1.0	-229.39688889866318	1e-12
+f	df	1e+100 3.0 5.0		0.0	1e-12
+f	df	1e+100 3.0 5.0	log=1.0	-802.9998596521107	1e-12
+f	df	1.0 1000.0 1000.0		6.3062545445902005	1e-12
+f	df	1.0 1000.0 1000.0	log=1.0	1.8415419257681171	1e-12
+f	df	0.001 1.0 1.0		10.055786634263145	1e-12
+f	df	0.001 1.0 1.0	log=1.0	2.308148253308585	1e-12
+f	df	50.0 2.0 200.0		1.6397696177198861e-18	1e-12
+f	df	50.0 2.0 200.0	log=1.0	-40.9519759189246	1e-12
+f	qf	1e-10 1.0 1.0	lower_tail=1.0	2.4674011002723397e-20	1e-10
+f	qf	1e-10 1.0 1.0	lower_tail=0.0	4.052847345693511e+19	1e-10
+f	qf	1e-10 5.0 10.0	lower_tail=1.0	5.6613263822819515e-05	1e-10
+f	qf	1e-10 5.0 10.0	lower_tail=0.0	324.75846197134445	1e-10
+f	qf	0.5 100.0 100.0	lower_tail=1.0	1.0	1e-10
+f	qf	0.5 100.0 100.0	lower_tail=0.0	1.0	1e-10
+f	qf	1e-06 2.0 30.0	lower_tail=1.0	1.0000005333337008e-06	1e-10
+f	qf	1e-06 2.0 30.0	lower_tail=0.0	22.6782964726437	1e-10
+binom	qbinom	1e-300 1000.0 0.001	lower_tail=1.0	0.0	0
+binom	qbinom	1e-300 1000.0 0.001	lower_tail=0.0	163.0	0
+binom	qbinom	1e-12 1000.0 0.001	lower_tail=1.0	0.0	0
+binom	qbinom	1e-12 1000.0 0.001	lower_tail=0.0	14.0	0
+binom	qbinom	0.3 1000.0 0.001	lower_tail=1.0	0.0	0
+binom	qbinom	0.3 1000.0 0.001	lower_tail=0.0	1.0	0
+binom	qbinom	0.7 1000.0 0.001	lower_tail=1.0	1.0	0
+binom	qbinom	0.7 1000.0 0.001	lower_tail=0.0	0.0	0
+binom	qbinom	0.999999 1000.0 0.001	lower_tail=1.0	9.0	0
+binom	qbinom	0.999999 1000.0 0.001	lower_tail=0.0	0.0	0
+binom	qbinom	1e-300 2000.0 0.5	lower_tail=1.0	223.0	0
+binom	qbinom	1e-300 2000.0 0.5	lower_tail=0.0	1777.0	0
+binom	qbinom	1e-12 2000.0 0.5	lower_tail=1.0	843.0	0
+binom	qbinom	1e-12 2000.0 0.5	lower_tail=0.0	1157.0	0
+binom	qbinom	0.3 2000.0 0.5	lower_tail=1.0	988.0	0
+binom	qbinom	0.3 2000.0 0.5	lower_tail=0.0	1012.0	0
+binom	qbinom	0.7 2000.0 0.5	lower_tail=1.0	1012.0	0
+binom	qbinom	0.7 2000.0 0.5	lower_tail=0.0	988.0	0
+binom	qbinom	0.999999 2000.0 0.5	lower_tail=1.0	1106.0	0
+binom	qbinom	0.999999 2000.0 0.5	lower_tail=0.0	894.0	0
+pois	qpois	1e-300 1000.0	lower_tail=1.0	93.0	0
+pois	qpois	1e-300 1000.0	lower_tail=0.0	2383.0	0
+pois	qpois	1e-12 1000.0	lower_tail=1.0	786.0	0
+pois	qpois	1e-12 1000.0	lower_tail=0.0	1230.0	0
+pois	qpois	0.3 1000.0	lower_tail=1.0	983.0	0
+pois	qpois	0.3 1000.0	lower_tail=0.0	1016.0	0
+pois	qpois	0.7 1000.0	lower_tail=1.0	1016.0	0
+pois	qpois	0.7 1000.0	lower_tail=0.0	983.0	0
+pois	qpois	0.999999 1000.0	lower_tail=1.0	1154.0	0
+pois	qpois	0.999999 1000.0	lower_tail=0.0	853.0	0
+pois	qpois	1e-300 1e-08	lower_tail=1.0	0.0	0
+pois	qpois	1e-300 1e-08	lower_tail=0.0	32.0	0
+pois	qpois	1e-12 1e-08	lower_tail=1.0	0.0	0
+pois	qpois	1e-12 1e-08	lower_tail=0.0	1.0	0
+pois	qpois	0.3 1e-08	lower_tail=1.0	0.0	0
+pois	qpois	0.3 1e-08	lower_tail=0.0	0.0	0
+pois	qpois	0.7 1e-08	lower_tail=1.0	0.0	0
+pois	qpois	0.7 1e-08	lower_tail=0.0	0.0	0
+pois	qpois	0.999999 1e-08	lower_tail=1.0	0.0	0
+pois	qpois	0.999999 1e-08	lower_tail=0.0	0.0	0
+nbinom	qnbinom	1e-12 0.5 0.01	lower_tail=1.0	0.0	0
+nbinom	qnbinom	1e-12 0.5 0.01	lower_tail=0.0	2529.0	0
+nbinom	qnbinom	0.3 0.5 0.01	lower_tail=1.0	7.0	0
+nbinom	qnbinom	0.3 0.5 0.01	lower_tail=0.0	53.0	0
+nbinom	qnbinom	0.7 0.5 0.01	lower_tail=1.0	53.0	0
+nbinom	qnbinom	0.7 0.5 0.01	lower_tail=0.0	7.0	0
+nbinom	qnbinom	0.999999 0.5 0.01	lower_tail=1.0	1190.0	0
+nbinom	qnbinom	0.999999 0.5 0.01	lower_tail=0.0	0.0	0
+hyper	qhyper	1e-300 500.0 700.0 300.0	lower_tail=1.0	0.0	0
+hyper	qhyper	1e-300 500.0 700.0 300.0	lower_tail=0.0	300.0	0
+hyper	qhyper	1e-12 500.0 700.0 300.0	lower_tail=1.0	74.0	0
+hyper	qhyper	1e-12 500.0 700.0 300.0	lower_tail=0.0	177.0	0
+hyper	qhyper	0.3 500.0 700.0 300.0	lower_tail=1.0	121.0	0
+hyper	qhyper	0.3 500.0 700.0 300.0	lower_tail=0.0	129.0	0
+hyper	qhyper	0.7 500.0 700.0 300.0	lower_tail=1.0	129.0	0
+hyper	qhyper	0.7 500.0 700.0 300.0	lower_tail=0.0	121.0	0
+hyper	qhyper	0.999999 500.0 700.0 300.0	lower_tail=1.0	160.0	0
+hyper	qhyper	0.999999 500.0 700.0 300.0	lower_tail=0.0	90.0	0
+geom	qgeom	1e-300 0.5	lower_tail=1.0	0.0	0
+geom	qgeom	1e-300 0.5	lower_tail=0.0	996.0	0
+geom	qgeom	0.5 1e-10	lower_tail=1.0	6931471805.0	0
+geom	qgeom	0.5 1e-10	lower_tail=0.0	6931471805.0	0
+geom	qgeom	0.9999999999 0.001	lower_tail=1.0	23014.0	0
+geom	qgeom	0.9999999999 0.001	lower_tail=0.0	0.0	0
+geom	qgeom	0.999999 0.999	lower_tail=1.0	1.0	0
+geom	qgeom	0.999999 0.999	lower_tail=0.0	0.0	0
+wilcox	qwilcox	1e-12 20.0 25.0	lower_tail=1.0	2.0	0
+wilcox	qwilcox	1e-12 20.0 25.0	lower_tail=0.0	498.0	0
+wilcox	qwilcox	0.3 20.0 25.0	lower_tail=1.0	227.0	0
+wilcox	qwilcox	0.3 20.0 25.0	lower_tail=0.0	273.0	0
+wilcox	qwilcox	0.7 20.0 25.0	lower_tail=1.0	273.0	0
+wilcox	qwilcox	0.7 20.0 25.0	lower_tail=0.0	227.0	0
+wilcox	qwilcox	0.999999 20.0 25.0	lower_tail=1.0	443.0	0
+wilcox	qwilcox	0.999999 20.0 25.0	lower_tail=0.0	57.0	0
+signrank	qsignrank	1e-12 60.0	lower_tail=1.0	84.0	0
+signrank	qsignrank	1e-12 60.0	lower_tail=0.0	1746.0	0
+signrank	qsignrank	0.3 60.0	lower_tail=1.0	843.0	0
+signrank	qsignrank	0.3 60.0	lower_tail=0.0	987.0	0
+signrank	qsignrank	0.7 60.0	lower_tail=1.0	987.0	0
+signrank	qsignrank	0.7 60.0	lower_tail=0.0	843.0	0
+signrank	qsignrank	0.999999 60.0	lower_tail=1.0	1528.0	0
+signrank	qsignrank	0.999999 60.0	lower_tail=0.0	302.0	0
+tukey	qtukey	0.95 1.0 3.0 10.0		3.876776750013158	1e-4
+tukey	qtukey	0.99 1.0 10.0 30.0		5.756254907238702	1e-4
+tukey	qtukey	0.5 1.0 2.0 5.0		1.027690390100656	1e-4
+tukey	qtukey	0.95 1.0 20.0 120.0		5.125942774946927	1e-4
+basic	sqrt	5e-324		2.2227587494850775e-162	0
+basic	log	5e-324		-744.4400719213812	1e-15
+basic	sqrt	2.2250738585072014e-308		1.4916681462400413e-154	0
+basic	log	2.2250738585072014e-308		-708.3964185322641	1e-15
+basic	sqrt	2.0		1.4142135623730951	0
+basic	log	2.0		0.6931471805599453	1e-15
+basic	sqrt	1.7976931348623157e+308		1.3407807929942596e+154	0
+basic	log	1.7976931348623157e+308		709.782712893384	1e-15
+basic	exp	-745.0		5e-324	1e-15
+basic	exp	-708.5		2.006132305331306e-308	1e-15
+basic	exp	-1e-17		1.0	1e-15
+basic	exp	1.0		2.718281828459045	1e-15
+basic	exp	709.78		1.7928227943945155e+308	1e-15
+basic	abs	-1.7976931348623157e+308		1.7976931348623157e+308	0
+basic	abs	-5e-324		5e-324	0
+basic	abs	2.5		2.5	0
+basic	floor	-0.5		-1.0	0
+basic	floor	-5e-324		-1.0	0
+basic	floor	1e+308		1e+308	0
+basic	floor	4503599627370495.5		4503599627370495.0	0
+basic	ceiling	4503599627370495.5		4503599627370496.0	0
+basic	ceiling	5e-324		1.0	0
+basic	trunc	-1e+308		-1e+308	0
+basic	trunc	-2.9999999999999996		-2.0	0
+basic	sign	-5e-324		-1.0	0
+basic	sign	5e-324		1.0	0
+basic	sign	-Inf		-1.0	0
+basic	round	2.675 2.0		2.67	0
+basic	round	1e+300 2.0		1e+300	0
+basic	round	1.23456789 4.0		1.2346	0
+basic	round	-123456.0 -3.0		-123000.0	0
+basic	signif	123456.0 2.0		120000.0	1e-15
+basic	signif	1.23456e-300 3.0		1.23e-300	1e-15
+basic	signif	-9.996 3.0		-10.0	1e-15
+basic	pow1p	1e-10 10000000000.0		2.718281828323131	1e-13
+basic	pow1p	-1e-18 1e+18		0.3678794411714423	1e-13
+basic	pow1p	1.0 1023.0		8.98846567431158e+307	1e-13
+basic	pow1p	-0.5 1074.0		5e-324	1e-13
+basic	pow1p	1e-300 1e+300		2.7182818284590455	1e-13
