@@ -1,3 +1,4 @@
+#include <float.h>
 /* Accurate versions of functions whose Mathlib algorithms lose the tails.
  * GPL-2-or-later. Included by bridge.c; the vendored sources stay unchanged.
  * Each function falls back to Mathlib for arguments it does not cover. */
@@ -44,13 +45,43 @@ static double rk_signif(double x,double digits) {
     return digits>22 && isfinite(digits) && !isnan(x) ? x : fprec(x,digits);
 }
 
-/* For a vanishing prob the quantile search of qnbinom() never ends, while
- * X * prob / (1 - prob) is a gamma variable to double precision. */
+/* R searches for a large negative binomial quantile in steps, which does not
+ * end where the distribution function is flat to rounding. Bisection always
+ * ends. It applies to quantiles above 1e5, with R's definition and fuzz. */
+static int nbinom_bisect(double p,double size,double second,int by_mu,int lower,int logp,double *y) {
+    if(!(size>0 && isfinite(size) && second>0 && (by_mu ? isfinite(second) : second<1))) return 0;
+    if(logp ? !(p<0 && p>-INFINITY) : !(p>0 && p<1)) return 0;
+    double e=DBL_EPSILON;
+    if(logp) p*=lower && p>-DBL_MAX ? 1+2*e : 1-2*e;
+    else if(lower) p*=1-8*e;
+    else if(1-p>32*e) p*=1+8*e;
+    double low=1e5, high=2e5;
+#define REACHED(at) (by_mu ? (lower ? pnbinom_mu(at,size,second,lower,logp)>=p : pnbinom_mu(at,size,second,lower,logp)<p) \
+                          : (lower ? pnbinom(at,size,second,lower,logp)>=p : pnbinom(at,size,second,lower,logp)<p))
+    if(REACHED(low)) return 0;
+    while(!REACHED(high)) {
+        low=high;
+        high*=16;
+        if(!(high<1e300)) return 0;
+    }
+    while(high-low>fmax(1,high*1e-15)) {
+        double middle=floor(high>4*low ? sqrt(low)*sqrt(high) : low+(high-low)/2);
+        if(!(middle>low && middle<high)) break;
+        if(REACHED(middle)) high=middle; else low=middle;
+    }
+#undef REACHED
+    *y=high;
+    return 1;
+}
+/* For a vanishing prob, X * prob / (1 - prob) is a gamma variable to double
+ * precision. */
 static double rk_qnbinom(double p,double size,double prob,int lower,int logp) {
     if(prob>0 && prob<1e-17 && size>0 && isfinite(size)) {
         double y=qgamma(p,size,1,lower,logp)/prob;
         if(y>1e20) return y;
     }
+    double y;
+    if(nbinom_bisect(p,size,prob,0,lower,logp,&y)) return y;
     return qnbinom(p,size,prob,lower,logp);
 }
 static double rk_qnbinom_mu(double p,double size,double mu,int lower,int logp) {
@@ -58,6 +89,8 @@ static double rk_qnbinom_mu(double p,double size,double mu,int lower,int logp) {
         double y=qgamma(p,size,1,lower,logp)*(mu/size);
         if(y>1e20) return y;
     }
+    double y;
+    if(nbinom_bisect(p,size,mu,1,lower,logp,&y)) return y;
     return qnbinom_mu(p,size,mu,lower,logp);
 }
 

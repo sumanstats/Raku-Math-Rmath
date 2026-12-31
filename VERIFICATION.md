@@ -86,13 +86,20 @@ probabilities near 1e-300 with one shape of 1e5.
 
 Special functions are computed in `native/special.h` where R loses accuracy.
 `t/18-special.rakutest` requires a relative error of 1e-14 (1e-13 for Bessel
-functions, measured against the amplitude where J and Y oscillate). Mathlib
-still computes the arguments not covered, for example the gamma family beyond
-1e15, `psigamma` with `deriv` above 100, `choose` with `k` above 1000 and `n`
-above 1e15, `besselI` and `besselK` of order below 100, and `besselJ` and
-`besselY` except for tiny or large x. Those ranges are tested by sampling only.
-Bessel J and Y of order above about 1000 can be off by a few parts in 1e13, so
-two such cases are tested to 1e-12.
+functions and `choose` with huge `k`, measured against the amplitude where J
+and Y oscillate). Where R's routine is still used, for example for Bessel
+functions of moderate order and x, it was compared with mpmath on thousands of
+random points and a sample of them is in the test data. These are samples, not
+a proof for every argument.
+
+Arguments not covered still go to R's routines unchanged: `psigamma` with
+`deriv` above 100 (NaN, as in R), `choose` and `lchoose` with `k` above 1000 and
+`n` or `k` of 1e15 or more, and Bessel orders of 2 million or more where x is
+neither tiny nor far larger than the order squared. As in R, `choose` treats `n`
+within 1e-9 of an integer as that integer.
+
+`qnbinom` finds quantiles above 1e5 by bisection. Where the distribution is flat
+to rounding, such a quantile is only determined to about one part in 1e9.
 
 `**` and the powers inside Mathlib use the module's own `native/accurate-pow.c`,
 so they do not depend on the system's `pow`. It uses the fast algorithm of Arm

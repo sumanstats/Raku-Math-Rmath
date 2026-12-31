@@ -158,6 +158,7 @@ static int choose_parts(double n,double k,dd *logarithm,double *value,int *sign)
     if(k<0 || (integer && n>=0 && n<k)) { *value=0; *sign=1; *logarithm=dd_of(-INFINITY); return 1; }
     if(integer && n>=0 && n-k<k) k=n-k;
     if(k==0) { *value=1; *sign=1; *logarithm=dd_of(0); return 1; }
+    if(n==-1) { *value=1; *sign=fmod(k,2)!=0 ? -1 : 1; *logarithm=dd_of(0); return 1; }
     if(k<=1000 && fabs(n)<1e300) {
         int e;
         dd m=choose_product(n,k,&e);
@@ -168,12 +169,25 @@ static int choose_parts(double n,double k,dd *logarithm,double *value,int *sign)
         *logarithm=add(ln_dd(m),mul(DD_LN2,dd_of(e)));
         return 1;
     }
-    if(!(n-k+1>0 && n<1e15)) return 0;
-    dd lb=lbeta_dd(n-k+1,k+1);
-    if(!isfinite(lb.hi)) return 0;
-    *logarithm=neg(add(ln_dd(two_sum(n,1)),lb));
-    *value=exp_dd(*logarithm).hi;
+    if(!(fabs(n)<1e15 && k<1e15)) return 0;
+    dd lb;
     *sign=1;
+    if(n<0) {
+        /* C(n, k) = (-1)^k C(k - n - 1, k) */
+        lb=lbeta_dd(-n,k+1);
+        *logarithm=neg(add(ln_dd(two_sum(k,-n)),lb));
+        if(fmod(k,2)!=0) *sign=-1;
+    } else if(n-k+1>0) {
+        lb=lbeta_dd(n-k+1,k+1);
+        *logarithm=neg(add(ln_dd(two_sum(n,1)),lb));
+    } else {
+        /* By reflection: |C(n, k)| = |sin(pi n)| B(k - n, n + 1) / pi. */
+        lb=lbeta_dd(k-n,n+1);
+        *logarithm=add(sub(ln_dd(dd_of(fabs(rk_sinpi(n)))),ln_dd(DD_PI)),lb);
+        if(fmod(k-floor(n)-1,2)!=0) *sign=-1;
+    }
+    if(!isfinite(lb.hi)) return 0;
+    *value=exp_dd(*logarithm).hi;
     return 1;
 }
 static void warn_rounded(double k) {
@@ -270,7 +284,8 @@ static double polygamma(int n,double x) {
     return sub(n%2 ? neg(mirror) : mirror,value).hi;
 }
 static int polygamma_covers(double x) {
-    return isfinite(x) && !is_pole(x) && fabs(x)<1e15 && fabs(x)>1e-150;
+    /* Non-integers reach 2^52 in size on the negative side. */
+    return isfinite(x) && !is_pole(x) && x<1e15 && x>-0x1p53 && fabs(x)>1e-150;
 }
 /* Far out two terms of the asymptotic series are exact. */
 static double rk_digamma(double x) {
@@ -311,6 +326,14 @@ static double bessel_tiny(double x,double nu,double negative_integer_sign) {
         nu=-nu;
         if(fmod(nu,2)!=0) sign=negative_integer_sign;
     }
+    /* The next terms of the series, for x below 1; negative_integer_sign is -1
+     * for J, whose terms alternate, and 1 for I. */
+    double term=1, series=1, quarter=negative_integer_sign*x*x/4;
+    for(int k=1;k<20;k++) {
+        term*=quarter/(k*(nu+k));
+        series+=term;
+    }
+    sign*=series;
     double g=rk_gamma(nu+1), p=pow(x/2,nu);
     if(isnormal(p) && isfinite(g)) return sign*p/g;
     return sign*gamma_sign(nu+1)*exp_dd(sub(mul(dd_of(nu),ln_dd(dd_of(x/2))),lgamma_dd(nu+1))).hi;
@@ -324,6 +347,8 @@ static int hankel_covers(double x,double nu) {
 }
 /* (4 nu^2 - (2k-1)^2) / (8 x k): the ratio of successive terms. */
 static dd hankel_ratio(double x,double nu,int k) {
+    /* Far out every correction is negligible, and 8 x would overflow. */
+    if(x>1e30) return dd_of(0);
     double odd=2*k-1;
     dd mu=scale2(two_prod(nu,nu),2);
     return divide(divide_by(sub(mu,dd_of(odd*odd)),k),dd_of(8*x));
@@ -385,14 +410,92 @@ static int debye_covers(double x,double nu) {
     return nu>=100 && nu<1e7 && x>1e-290 && x<1e15;
 }
 
+/* J and Y of large order by the recurrence in the order,
+ * C_(k+1) = 2 k C_k / x - C_(k-1), carried in double-double from the orders
+ * mu and mu + 1, 0 <= mu < 1. It is stable upwards for Y, and for J below x.
+ * Above x, J is recurred downwards from far beyond nu and then normalised. */
+static void bessel_start(double x,double mu,double *j0,double *y0,double *j1,double *y1) {
+    if(x>=1000) { hankel(x,mu,j0,y0); hankel(x,mu+1,j1,y1); return; }
+    /* Below 1000 only Y is recurred, so J is not needed. */
+    *j0=*j1=0;
+    *y0=bessel_y(x,mu); *y1=bessel_y(x,mu+1);
+}
+static double bessel_y_up(double x,double nu) {
+    double n=floor(nu), mu=nu-n, j0,y0,j1,y1;
+    bessel_start(x,mu,&j0,&y0,&j1,&y1);
+    dd step=divide(dd_of(2),dd_of(x)), before=dd_of(y0), now=dd_of(y1);
+    if(n==0) return y0;
+    int exponent=0;
+    for(int k=1;k<(int)n;k++) {
+        dd next=sub(mul(mul(step,two_sum(mu,k)),now),before);
+        before=now; now=next;
+        /* Y grows without bound above x, past the range of the products. */
+        if(fabs(now.hi)>0x1p500) { now=scale2(now,-600); before=scale2(before,-600); exponent+=600; }
+        if(exponent>1800 || !isfinite(now.hi)) return -INFINITY;
+    }
+    return ldexp(now.hi,exponent);
+}
+static double bessel_j_large(double x,double nu) {
+    double n=floor(nu), mu=nu-n, j0,y0,j1,y1;
+    bessel_start(x,mu,&j0,&y0,&j1,&y1);
+    dd step=divide(dd_of(2),dd_of(x));
+    if(nu<x) {
+        dd before=dd_of(j0), now=dd_of(j1);
+        if(n==0) return j0;
+        for(int k=1;k<(int)n;k++) {
+            dd next=sub(mul(mul(step,two_sum(mu,k)),now),before);
+            before=now; now=next;
+        }
+        return now.hi;
+    }
+    int top=(int)(n+40*cbrt(nu)+60), exponent=0;
+    dd above={0,0}, now={0x1p-500,0}, wanted={0,0};
+    for(int k=top;k>0;k--) {
+        dd below=sub(mul(mul(step,two_sum(mu,k)),now),above);
+        above=now; now=below;                   /* now is at order mu + k - 1 */
+        if(k-1==(int)n) wanted=now;
+        if(fabs(now.hi)>0x1p300) {
+            now=scale2(now,-600); above=scale2(above,-600);
+            if(k-1<=(int)n) exponent-=600;      /* wanted was not rescaled */
+            if(k-1==(int)n) { wanted=now; exponent+=600; }
+        }
+    }
+    dd scale=fabs(j0)>=fabs(j1) ? divide(dd_of(j0),now) : divide(dd_of(j1),above);
+    dd value=mul(wanted,scale);
+    return ldexp(value.hi,exponent);
+}
+/* x from 1000 upwards, where Mathlib loses digits or gives up. Beyond 1e12
+ * the asymptotic expansion covers all these orders. */
+static int recurrence_covers(double x,double nu) {
+    return x>=1000 && x<1e12 && fabs(nu)<2e6;
+}
 static double rk_besselJ(double x,double nu) {
     if(bessel_tiny_covers(x,nu)) return bessel_tiny(x,nu,-1);
     if(hankel_covers(x,nu)) { double j,y; hankel(x,nu,&j,&y); return j; }
     if(debye_covers(x,nu) && x<0.5*nu) return debye(DEBYE_J,x,nu,0);
-    return bessel_j(x,nu);
+    if(recurrence_covers(x,nu)) {
+        if(nu>=0) return bessel_j_large(x,nu);
+        /* J_-v = cos(v pi) J_v - sin(v pi) Y_v */
+        double c=rk_cospi(nu), s=rk_sinpi(-nu), r=0;
+        if(c!=0) r+=c*bessel_j_large(x,-nu);
+        if(s!=0) r-=s*bessel_y_up(x,-nu);
+        return r;
+    }
+    double r=bessel_j(x,nu);
+    if(r==0 && x>0 && x<1 && nu>0 && nu<170) return bessel_tiny(x,nu,-1);
+    return r;
 }
 static double rk_besselY(double x,double nu) {
     if(hankel_covers(x,nu)) { double j,y; hankel(x,nu,&j,&y); return y; }
+    if(nu>=0 && (recurrence_covers(x,nu) || (nu>=100 && nu<2e6 && x>=2 && x<1000)))
+        return bessel_y_up(x,nu);
+    if(nu<0 && recurrence_covers(x,nu)) {
+        /* Y_-v = sin(v pi) J_v + cos(v pi) Y_v */
+        double c=rk_cospi(nu), s=rk_sinpi(-nu), r=0;
+        if(s!=0) r+=s*bessel_j_large(x,-nu);
+        if(c!=0) r+=c*bessel_y_up(x,-nu);
+        return r;
+    }
     return bessel_y(x,nu);
 }
 /* e^-x I_nu(x); the part that differs for -nu is of order e^-2x. */
@@ -425,7 +528,7 @@ static double bessel_i_series(double x,double nu,int scaled) {
 static double rk_besselI(double x,double nu,double expo) {
     /* I_-n = I_n for integers. Otherwise they differ by a multiple of K_n,
      * which is negligible while nu^2 < x. */
-    double order=nu<0 && (nu==floor(nu) || nu*nu<x) ? -nu : nu;
+    double order=nu<0 && (nu==floor(nu) || nu*nu<x || (x>=40 && x>=-nu)) ? -nu : nu;
     if(debye_covers(x,order) && (expo==1 || expo==2))
         return debye(DEBYE_I,x,order,expo==2 ? -x : 0);
     /* I_-v = I_v + (2 / pi) sin(v pi) K_v for the other negative orders. */
@@ -440,7 +543,10 @@ static double rk_besselI(double x,double nu,double expo) {
         return bessel_i_series(x,order,expo==2);
     if(bessel_tiny_covers(x,nu) && (expo==1 || expo==2))
         return bessel_tiny(x,nu,1)*(expo==2 ? exp(-x) : 1);
-    return bessel_i(x,nu,expo);
+    double r=bessel_i(x,nu,expo);
+    if(r==0 && x>0 && x<30 && order>0 && order<170 && (expo==1 || expo==2))
+        return bessel_i_series(x,order,expo==2);
+    return r;
 }
 static double rk_besselK(double x,double nu,double expo) {
     if(debye_covers(x,fabs(nu)) && (expo==1 || expo==2))

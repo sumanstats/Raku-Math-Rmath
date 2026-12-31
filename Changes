@@ -12,6 +12,13 @@ Unreleased
     - besselI and besselY lost digits for large x.
     - besselI, besselK and besselJ of order 100 or more could return 0, or
       besselI NaN, where the value is an ordinary number.
+    - besselI and besselJ returned 0 for small x at orders of 35 and more.
+    - besselJ and besselY lost digits for x of 1000 and more at large order,
+      and besselJ could be wrong by far more, or 0, beyond x = 1e5.
+    - choose and lchoose lost digits, or returned 0, when k was huge.
+    - digamma and trigamma were wrong for non-integers below -1e15.
+    - qnbinom() still never returned for a small size with a huge mean. Large
+      quantiles are now found by bisection.
     - lgamma1p() near 1 and pow1p() lost digits.
 
     These are computed in native/special.h, in double-double arithmetic where

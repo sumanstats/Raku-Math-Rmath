@@ -202,6 +202,39 @@ for specs().grep({ !.<random> && .<mode> ne 'r' }) -> $spec {
 }
 group 'NaN arguments', @nan;
 
+# A discrete quantile is the smallest y with P(y) >= p. Far out, P is flat to
+# rounding over many integers, so y is checked to one part in 1e9.
+sub quantile-of($fn, $p, %named, $lower = 1) {
+    my %tail = %named, lower_tail => $lower;
+    my $y = one("q$fn", $p, %tail);
+    my $step = ($y * 1e-9).ceiling || 1;
+    my $at = one("p$fn", $y, %tail);
+    my $before = one("p$fn", $y - $step, %tail);
+    $lower ?? $at >= $p * (1 - 1e-12) && $before <= $p * (1 + 1e-12)
+           !! $at <= $p * (1 + 1e-12) && $before >= $p * (1 - 1e-12)
+}
+{
+    my @discrete;
+    for 1e-3, 0.5e0, 2e0 -> $size {
+        for 1e-8, 1e-10, 1e-13, 1e-16 -> $prob {
+            for 0.3e0, 0.999e0 -> $p {
+                for 1, 0 -> $lower {
+                    @discrete.push: "qnbinom($p, size $size, prob $prob, lower $lower)" =>
+                        { quantile-of('nbinom', $p, %(:$size, :$prob), $lower) };
+                }
+            }
+        }
+        for 1e8, 1e12, 1e16 -> $mu {
+            @discrete.push: "qnbinom(0.3, size $size, mu $mu)" =>
+                { quantile-of('nbinom', 0.3e0, %(:$size, :$mu)) };
+        }
+    }
+    @discrete.push: 'qpois(0.3, 1e14)' => { quantile-of('pois', 0.3e0, %(:lambda(1e14))) };
+    @discrete.push: 'qbinom(0.3, 1e15, 0.5)' =>
+        { quantile-of('binom', 0.3e0, %(:size(1e15), :prob(0.5e0))) };
+    group 'discrete quantiles far out', @discrete;
+}
+
 {
     my %env = %*ENV, RMATH_LIMITS_CHILD => '1';
     my @include = $*REPO.repo-chain.grep(CompUnit::Repository::FileSystem).map({ '-I' ~ .prefix });
