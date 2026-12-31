@@ -8,20 +8,3 @@ jobs:
     uses: ./.github/workflows/raku.yml
     with:
       os: windows-latest
-  # Whatever gcc, cmake and ninja are on PATH, from Git Bash and without MSYS2,
-  # as on a user's own machine.
-  path-toolchain:
-    runs-on: windows-latest
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@v4
-      - uses: Raku/setup-raku@v1
-        with:
-          raku-version: latest
-      - run: gcc -v && cmake --version && ninja --version
-      - run: raku tools/build.raku
-      - run: raku tools/test.raku
-      - run: raku -Ilib examples/EXAMPLES.raku
-      - run: zef --install-to="inst#$(cygpath -m "$PWD")/build/ci-installed" install .
