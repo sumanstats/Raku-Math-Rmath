@@ -1,0 +1,36 @@
+# Author: Dr Suman Khanal
+# Tails and extremes where R's own algorithms are inaccurate, plus many
+# quantile cases. Expected values are in tails-reference.tsv: mpmath at 30 or
+# more digits, and exact integer arithmetic for qhyper.
+use v6.d;
+use Test;
+use Math::Rmath;
+
+sub value(Str $s) {
+    given $s { when 'NaN' { NaN }; when 'Inf' { Inf }; when '-Inf' { -Inf }; default { $s.Num } }
+}
+
+my %bad;
+my %count;
+for $?FILE.IO.sibling('tails-reference.tsv').lines.grep({ !.starts-with('#') }) -> $line {
+    my ($fn, $x, $named, $want, $tolerance) = $line.split("\t");
+    my %named = $named.split(';').map({
+        my ($k, $v) = .split('=');
+        $k => $k eq 'lower_tail' ?? value($v).Int !! value($v)
+    });
+    my &call = ::('&' ~ $fn);
+    my $got = call(value($x), |%named).at(0);
+    my ($w, $t) = value($want), $tolerance.Num;
+    my $group = $fn ~ (%named<ncp>:exists ?? ' noncentral' !! '');
+    %count{$group}++;
+    my $passed = $got !=== NA && ($t == 0 || $w == 0 || $w.abs == Inf
+        ?? $got == $w !! ($got - $w).abs <= $t * $w.abs);
+    %bad{$group}.push("{$fn}($x, $named): got {$got.Str}, expected $want") unless $passed;
+}
+for %count.keys.sort -> $group {
+    my @bad = |(%bad{$group} // ());
+    ok !@bad, "$group: {%count{$group}} cases";
+    diag "{@bad.elems} failed, for example:" if @bad;
+    diag $_ for @bad.head(5);
+}
+done-testing;

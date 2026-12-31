@@ -1,4 +1,6 @@
 # Recorded reference values for every operation (R 4.6.2 Mathlib); regression fixture.
+# The nbeta, nf and nt rows for qbeta, pf, qf and dt are mpmath values: R's
+# noncentral results are accurate to only about nine digits.
 dnorm		x=1,mean=0,sd=1	0.24197072451914337
 pnorm		q=1,mean=0,sd=1	0.84134474606854293
 qnorm		p=0.37,mean=0,sd=1	-0.33185334643681652
@@ -81,11 +83,11 @@ qchisq	nchisq	p=0.37,df=7,ncp=0.7	5.7805915580784983
 rchisq	nchisq	n=3,df=7,ncp=0.7	14.104555606763975,8.3925579103848644,8.0125065522424777
 dbeta	nbeta	x=1,shape1=2,shape2=3,ncp=0.7	0
 pbeta	nbeta	q=1,shape1=2,shape2=3,ncp=0.7	1
-qbeta	nbeta	p=0.37,shape1=2,shape2=3,ncp=0.7	0.34921348016095577
+qbeta	nbeta	p=0.37,shape1=2,shape2=3,ncp=0.7	0.34921348005199594
 df	nf	x=1,df1=5,df2=8,ncp=0.7	0.47018027272586027
-pf	nf	q=1,df1=5,df2=8,ncp=0.7	0.46198303868789448
-qf	nf	p=0.37,df1=5,df2=8,ncp=0.7	0.81737779505127728
-dt	nt	x=1,df=7,ncp=0.7	0.35341717022411506
+pf	nf	q=1,df1=5,df2=8,ncp=0.7	0.46198303942580853
+qf	nf	p=0.37,df1=5,df2=8,ncp=0.7	0.81737779456524802
+dt	nt	x=1,df=7,ncp=0.7	0.35341717022466422
 pt	nt	q=1,df=7,ncp=0.7	0.60088188998840764
 qt	nt	p=0.37,df=7,ncp=0.7	0.37983045706265273
 dnbinom	nbinom_mu	x=1,size=6,mu=2	0.26696777343749989

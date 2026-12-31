@@ -303,16 +303,6 @@ static double rk_tanpi(double x) {
     if(fabs(r)==0.25) return copysign(1,r);
     return fabs(r)<0.25 ? tan(M_PI*r) : copysign(1/tan(M_PI*(0.5-fabs(r))),r);
 }
-/* R computes qf as 1/qbeta(..) - 1, which cancels when the quantile is small
- * (qf(1e-10, 1, 1) gave 0). There the other beta variable is small and can be
- * used directly; R's formula is kept where it is accurate. */
-static double rk_qf(double p,double df1,double df2,int lower,int logp) {
-    if(df1>0 && df2>0 && df1<=4e5 && df2<=4e5 && (logp ? p<=0 : p>=0 && p<=1)) {
-        double z=qbeta(p,df1/2,df2/2,lower,logp);
-        if(z>=0 && z<=0.5) return z/(1-z)*(df2/df1);
-    }
-    return qf(p,df1,df2,lower,logp);
-}
 /* R turns an upper-tail probability into 1 - p and allows a relative error of
  * 1000 epsilon on it, which loses small tails. When the upper tail is at most
  * one half, add it up from the top of the support instead. */
@@ -340,6 +330,7 @@ static double rk_qhyper(double p,double red,double black,double n,int lower,int 
     }
     return qhyper(p,red,black,n,lower,logp);
 }
+#include "tails.h"
 #include "dispatch.inc"
 RK_API int rkm_eval(int op,size_t n,int arity,const double *args,int lt,int lp,RkmRng *r,double *out) {
     if(op<0||(size_t)op>=sizeof rkm_arities/sizeof *rkm_arities||

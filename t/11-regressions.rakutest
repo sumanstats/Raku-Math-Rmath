@@ -152,4 +152,20 @@ subtest 'sinpi, cospi and tanpi near their zeros and poles' => {
     ok tanpi(0.5e0).at(0).isNaN, 'pole';
 };
 
+{
+    # Mathlib warnings belong on standard error, never in the program's output.
+    my $lib = $?FILE.IO.parent.parent.add('lib').absolute;
+    my $code = 'use Math::Rmath; besselJ(1e308, :nu(1)); besselI(1, :nu(1e7)); psigamma(1, :deriv(200)); print "clean"';
+    my $run = run $*EXECUTABLE.absolute, "-I$lib", '-e', $code, :out, :err;
+    is $run.out.slurp(:close), 'clean', 'numerical warnings do not reach standard output';
+    ok $run.err.slurp(:close).contains('bessel'), 'numerical warnings are still reported';
+}
+{
+    # These must return promptly instead of iterating without end.
+    my $start = now;
+    qt(1e-16, :df(1e-300), :ncp(1e-16));
+    pt(1, :df(1e-300), :ncp(1));
+    dt(1, :df(1e-300), :ncp(1));
+    ok now - $start < 5, 'noncentral t with a vanishing df returns promptly';
+}
 done-testing;
