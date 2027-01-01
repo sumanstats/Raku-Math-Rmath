@@ -37,6 +37,8 @@ R 4.6.2 Mathlib C sources and a thin language-neutral C ABI bridge.
 │   ├── pow-tables.h              # Arm's pow tables, licence in vendor/arm/
 │   ├── kernel-bridge.h           # Redirects Mathlib exit() and pow()
 │   ├── special.h, dd.h           # Accurate special functions, double-double arithmetic
+│   ├── distributions.h, closed.h # Accurate densities, tails and quantiles
+│   ├── tukey.h                   # Studentized range
 │   ├── tails.h                   # Accurate tails replacing some Mathlib functions
 │   ├── dispatch.inc              # Generated native operation switch table & arity/random tables
 │   ├── rng-kernels.inc           # Extracted R uniform RNG kernels
@@ -77,7 +79,8 @@ R 4.6.2 Mathlib C sources and a thin language-neutral C ABI bridge.
     ├── 15-edge-cases.rakutest    # d/p/q functions at boundaries and invalid input
     ├── 16-tails.rakutest         # Tails and extremes against tails-reference.tsv
     ├── 17-limits.rakutest        # Boundaries, identities, NaN and extreme parameters
-    └── 18-special.rakutest       # Special functions against mpmath
+    ├── 18-special.rakutest       # Special functions against mpmath
+    └── 19-extreme.rakutest       # Distributions at extreme arguments
 
     Expected values live in t/*.tsv. No R or Python is needed; do not replace
     a value with module output just to make a test pass.
@@ -170,7 +173,7 @@ ecosystem (`zef:sumankhanal` via `fez`):
    raku tools/test.raku
    raku -Ilib examples/EXAMPLES.raku
    ```
-   Confirm every test file (`01` through `18`, including all `README.md`, `USAGE.md`, and `API.md` example blocks and 100% public-function coverage) passes with zero failures.
+   Confirm every test file (`01` through `19`, including all `README.md`, `USAGE.md`, and `API.md` example blocks and 100% public-function coverage) passes with zero failures.
 
 4. **Check formatting, hygiene, and Git status:**
    ```sh

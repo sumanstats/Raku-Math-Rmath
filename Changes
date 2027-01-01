@@ -21,13 +21,38 @@ Unreleased
       quantiles are now found by bisection.
     - lgamma1p() near 1 and pow1p() lost digits.
 
-    These are computed in native/special.h, in double-double arithmetic where
-    needed. R's sources are unchanged.
+    - dbinom, dpois, dnbinom, dgamma, dchisq, dbeta and df lost digits, up to
+      half of them, with very large parameters.
+    - qgamma, qchisq, qbeta and qf could be wrong by 0.005% or more for
+      probabilities close to 1.
+    - pbeta, pbinom, pnbinom and pf with log_p returned -Inf or wrong values
+      far in the tails, and lost digits with huge shapes.
+    - dhyper and phyper lost digits with huge populations.
+    - qsignrank and qwilcox returned 0 for tiny probabilities.
+    - ptukey and qtukey were accurate to about 8 digits at best, and could not
+      resolve small upper tails at all.
+    - dcauchy, pcauchy, dexp, dweibull, pweibull, qexp and qweibull returned
+      0, -Inf or NaN far in the tails where the value is an ordinary number.
+    - dlnorm and plnorm lost digits with a tiny sdlog; qnorm lost digits in the
+      upper tail near 0.5; qt near 0.5; dgeom and pgeom in the far tail.
+    - psigamma() now works for deriv above 100 (up to 1e6), where it was NaN.
+
+    ptukey now takes a few milliseconds and qtukey up to about 0.25 s.
+
+    ** is about twice as fast: about 23 ns per power instead of 50 ns.
+
+    The corrections are in native/special.h, distributions.h, closed.h,
+    tukey.h and tails.h, in double-double arithmetic where needed. R's sources
+    are unchanged.
 
     Tests
     - 18-special (new): every special function against mpmath
       (special-reference.tsv) and on infinities, poles and NaN
       (special-edge-reference.tsv).
+    - 19-extreme (new): distributions at extreme arguments and parameters
+      (extreme-reference.tsv).
+    - Where R is wrong, expected values in reference.tsv, edge-reference.tsv and
+      09-r-4.6.2-conformance are now mpmath values.
 
 0.84  2026-12-31
     The public API is unchanged.

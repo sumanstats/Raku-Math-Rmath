@@ -92,11 +92,23 @@ functions of moderate order and x, it was compared with mpmath on thousands of
 random points and a sample of them is in the test data. These are samples, not
 a proof for every argument.
 
-Arguments not covered still go to R's routines unchanged: `psigamma` with
-`deriv` above 100 (NaN, as in R), `choose` and `lchoose` with `k` above 1000 and
-`n` or `k` of 1e15 or more, and Bessel orders of 2 million or more where x is
-neither tiny nor far larger than the order squared. As in R, `choose` treats `n`
-within 1e-9 of an integer as that integer.
+`t/19-extreme.rakutest` checks the distributions with very large parameters,
+far tails and probabilities close to 1. The allowed relative error is mostly
+1e-13, and 1e-9 for some `ptukey` values taken from SciPy.
+
+Known limits:
+
+* Noncentral t, chi-squared, beta and F outside the ranges given above still use
+  R's algorithms.
+* `ptukey` and `qtukey` use R's algorithms for `df` below 2 (NaN), more than
+  1000 means or 1e6 ranges.
+* `choose` and `lchoose` with `k` above 1000 and `n` or `k` of 1e15 or more, and
+  Bessel functions of order 2 million or more, unless x is tiny or far larger
+  than the order squared.
+* `pgamma` with shapes above about 1e6, and `qlnorm` with a very large `sdlog`,
+  can be off by about 1e-12.
+* As in R, `choose` treats `n` within 1e-9 of an integer as that integer.
+* Every check is on a sample of arguments. It is not a proof for all of them.
 
 `qnbinom` finds quantiles above 1e5 by bisection. Where the distribution is flat
 to rounding, such a quantile is only determined to about one part in 1e9.
@@ -104,6 +116,8 @@ to rounding, such a quantile is only determined to about one part in 1e9.
 `**` and the powers inside Mathlib use the module's own `native/accurate-pow.c`,
 so they do not depend on the system's `pow`. It uses the fast algorithm of Arm
 Optimized Routines and recomputes in higher precision when the rounding is in
-doubt. It gave no wrong result in 600,000 random cases compared with 200-bit
-reference values. Other functions still call the C
+doubt. A middle step settles most of the doubtful cases without the
+slowest one. It gave no wrong result in 600,000 random cases compared with
+200-bit reference values, and the middle step agreed with the high-precision
+path in 20 million cases. Other functions still call the C
 library's `exp`, `log` and related functions.
