@@ -43,7 +43,7 @@ static double rk_dnbinom_mu(double x,double size,double mu,int logp) {
 }
 static dd gamma_log_density(double x,double shape,double scale) {
     dd ratio=divide(dd_of(x),dd_of(scale));
-    dd l=sub(times(shape-1,ln_dd(ratio)),ratio);
+    dd l=sub(mul(two_sum(shape,-1),ln_dd(ratio)),ratio);
     return sub(l,add(lgamma_pos(dd_of(shape)),ln_dd(dd_of(scale))));
 }
 static double rk_dgamma(double x,double shape,double scale,int logp) {
@@ -59,7 +59,7 @@ static double rk_dbeta(double x,double a,double b,int logp) {
     if(!(x>1e-300 && x<1 && usual(a) && usual(b))) return dbeta(x,a,b,logp);
     dd norm=lbeta_dd(a,b);
     if(!isfinite(norm.hi)) return dbeta(x,a,b,logp);
-    dd l=add(times(a-1,ln_dd(dd_of(x))),times(b-1,log1p_dd(dd_of(-x))));
+    dd l=add(mul(two_sum(a,-1),ln_dd(dd_of(x))),mul(two_sum(b,-1),log1p_dd(dd_of(-x))));
     return from_log(sub(l,norm),logp);
 }
 static double rk_df(double x,double m,double n,int logp) {
@@ -67,8 +67,8 @@ static double rk_df(double x,double m,double n,int logp) {
     dd norm=lbeta_dd(m/2,n/2);
     dd ratio=divide(dd_of(m),dd_of(n)), scaled=times(x,ratio);
     if(!(isfinite(norm.hi) && scaled.hi<1e290)) return df(x,m,n,logp);
-    dd l=add(times(m/2,ln_dd(ratio)),times(m/2-1,ln_dd(dd_of(x))));
-    l=sub(l,times(m/2+n/2,log1p_dd(scaled)));
+    dd l=add(times(m/2,ln_dd(ratio)),mul(two_sum(m/2,-1),ln_dd(dd_of(x))));
+    l=sub(l,mul(two_sum(m/2,n/2),log1p_dd(scaled)));
     return from_log(sub(l,norm),logp);
 }
 
