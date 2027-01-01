@@ -5,7 +5,8 @@
  * by glibc: a table-based logarithm and exponential with about 2^-57 relative
  * error before the final rounding. When that error could change the result,
  * ln x and exp are evaluated again in double-double arithmetic (about 32
- * digits). Both use only +, -, *, / and exact scaling, so every IEEE binary64
+ * digits). A middle step, between them, settles most doubtful cases cheaply.
+ * All use only +, -, *, / and exact scaling, so every IEEE binary64
  * platform gets the same result. Compile with -ffp-contract=off: a fused
  * multiply-add would break the error-free transformations. */
 #include <math.h>
@@ -70,6 +71,32 @@ static double exp_dd(dd t, double sign) {
 static uint64_t bits_of(double x) { uint64_t u; memcpy(&u, &x, sizeof u); return u; }
 static double double_of(uint64_t u) { double x; memcpy(&x, &u, sizeof x); return x; }
 
+/* About one result in ten is too close to halfway for the fast evaluation. The
+ * same reduction and polynomial are then summed without rounding the large
+ * terms, for about 2^-65 relative error, and few cases remain in doubt. */
+static int middle_pow(double ehi, double elo, double shifted, double tail,
+                      double scale, double *result) {
+    /* Outside this range the exact products lose bits. */
+    if (!(scale > 0x1p-900 && scale < 0x1p900)) return 0;
+    dd first = two_sum(ehi + shifted * EXP_NEGLN2HIN, shifted * EXP_NEGLN2LON);
+    dd reduced = two_sum(first.hi, elo);
+    double x = reduced.hi, low = first.lo + reduced.lo, x2 = x * x;
+    double rest = x2 * (EXP_POLY[0] + x * EXP_POLY[1])
+        + x2 * x2 * (EXP_POLY[2] + x * EXP_POLY[3]);
+    /* exp(x) - 1, and the table's correction with its cross term */
+    dd sum = two_sum(x, rest);
+    dd series = two_sum(sum.hi, tail);
+    double series_low = sum.lo + series.lo + tail * sum.hi + low * (1 + x);
+    dd product = two_prod(scale, series.hi);
+    dd value = two_sum(scale, product.hi);
+    double correction = value.lo + product.lo + scale * series_low;
+    double error = scale * (0x1.8p-65 + fabs(ehi) * 0x1p-67);
+    double below = value.hi + (correction - error), above = value.hi + (correction + error);
+    if (below != above) return 0;
+    *result = below;
+    return 1;
+}
+
 /* ax^y for finite ax > 0 and finite y, following pow.c of Arm Optimized
  * Routines (Copyright (c) 2018-2020, Arm Limited, MIT licence). Returns 0,
  * leaving the case to the slow path, when the result is near the ends of the
@@ -124,7 +151,7 @@ static int fast_pow(double ax, double y, double *result) {
     double product = scale * t;
     double error = scale * (0x1p-57 + fabs(ehi) * 0x1p-67);
     double below = scale + (product - error), above = scale + (product + error);
-    if (below != above) return 0;
+    if (below != above) return middle_pow(ehi, elo, shifted, tail, scale, result);
     *result = below;
     return 1;
 }
