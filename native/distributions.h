@@ -134,9 +134,10 @@ static double rk_pf(double x,double m,double n,int lower,int logp) {
     double r;
     if(logp && usual(x) && usual(m) && usual(n)) {
         double scaled=x*(m/n);
-        /* I_z(m/2, n/2) with z = s / (1 + s), or its complement in 1 - z. */
-        if(log_beta_tail(scaled/(1+scaled),m/2,n/2,lower,&r)) return r;
-        if(log_beta_tail(1/(1+scaled),n/2,m/2,!lower,&r)) return r;
+        /* I_z(m/2, n/2) with z = s / (1 + s), or its complement in 1 - z,
+         * whichever argument is below one half, so that it is exact enough. */
+        if(scaled<1 ? log_beta_tail(scaled/(1+scaled),m/2,n/2,lower,&r)
+                    : log_beta_tail(1/(1+scaled),n/2,m/2,!lower,&r)) return r;
     }
     return pf(x,m,n,lower,logp);
 }
