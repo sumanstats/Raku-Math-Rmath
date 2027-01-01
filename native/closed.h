@@ -98,7 +98,7 @@ static double rk_pcauchy(double x,double location,double scale,int lower,int log
 
 /* (x / scale)^shape through its logarithm, which is returned in *log_power. */
 static int weibull_power(double x,double shape,double scale,dd *log_ratio,dd *log_power) {
-    if(!(positive(x) && positive(shape) && positive(scale) && x>1e-300 && scale>1e-300 &&
+    if(!(positive(x) && positive(shape) && positive(scale) && scale>1e-300 &&
          shape<1e200)) return 0;
     *log_ratio=sub(ln_dd(dd_of(x)),ln_dd(dd_of(scale)));
     *log_power=mul(dd_of(shape),*log_ratio);

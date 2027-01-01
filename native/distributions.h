@@ -106,21 +106,62 @@ static int log_beta_tail(double x,double a,double b,int lower,double *result) {
     *result=add(l,ln_dd(dd_of(h))).hi;
     return 1;
 }
+static int huge_beta(double,double,double,int,int,double*);
 static double rk_pbeta(double x,double a,double b,int lower,int logp) {
     double r;
+    if(huge_beta(x,a,b,lower,logp,&r)) return r;
     if(logp && log_beta_tail(x,a,b,lower,&r)) return r;
     return pbeta(x,a,b,lower,logp);
+}
+
+/* ---- Huge shapes ------------------------------------------------------- */
+
+/* With both shapes large, integrate the density from x into the nearer tail by
+ * Gauss-Legendre quadrature, over intervals that double. The log density is
+ * taken relative to x, with the linear terms cancelled in double-double. */
+static int huge_beta(double x,double a,double b,int lower,int logp,double *result) {
+    static const double node[]={0.0950125098376374,0.2816035507792589,0.4580167776572274,
+        0.6178762444026438,0.7554044083550030,0.8656312023878318,0.9445750230732326,0.9894009349916499};
+    static const double weight[]={0.1894506104550685,0.1826034150449236,0.1691565193950025,
+        0.1495959888165767,0.1246289712555339,0.0951585116824928,0.0622535239386479,0.0271524594117541};
+    if(!(a>=1e5 && b>=1e5 && a<1e16 && b<1e16 && x>0 && x<1)) return 0;
+    dd norm=lbeta_dd(a,b);
+    if(!isfinite(norm.hi)) return 0;
+    dd left=two_sum(a,-1), right=two_sum(b,-1), y=two_sum(1,-x);
+    int below=x<a/(a+b);                       /* the tail that x points into */
+    double side=below ? -1 : 1;
+    double slope=sub(divide(left,dd_of(x)),divide(right,y)).hi*side;
+    double width=1/fmax(fabs(slope),sqrt(left.hi/(x*x)+right.hi/(y.hi*y.hi)));
+    double limit=below ? x : y.hi, from=0, sum=0;
+    for(int k=0;k<80 && from<limit;k++) {
+        double to=fmin(limit,from+width*(k<3 ? 1 : ldexp(1,k-3))), part=0;
+        for(int i=0;i<8;i++) for(int sign=-1;sign<=1;sign+=2) {
+            double t=(from+to)/2+sign*(to-from)/2*node[i];
+            double g=left.hi*log1pmx(side*t/x)+right.hi*log1pmx(-side*t/y.hi)+slope*t;
+            part+=weight[i]*exp(g);
+        }
+        part*=(to-from)/2; sum+=part; from=to;
+        if(part<sum*1e-18) break;
+    }
+    dd l=add(mul(left,ln_dd(dd_of(x))),mul(right,log1p_dd(dd_of(-x))));
+    l=add(sub(l,norm),ln_dd(dd_of(sum)));
+    if(lower==below) *result=from_log(l,logp);
+    else if(logp) *result=l.hi>-M_LN2 ? log(-expm1(l.hi)) : log1p(-exp(l.hi));
+    else *result=-expm1(l.hi)-exp(l.hi)*l.lo;
+    return 1;
 }
 
 /* The functions that Mathlib builds on pbeta, for the same far tails. */
 static double rk_pbinom(double x,double n,double p,int lower,int logp) {
     double k=floor(x+1e-7), r;
+    if(count(n) && count(k) && k<n && huge_beta(p,k+1,n-k,!lower,logp,&r)) return r;
     if(logp && count(n) && count(k) && k<n && p>0 && p<1 &&
        log_beta_tail(p,k+1,n-k,!lower,&r)) return r;
     return pbinom(x,n,p,lower,logp);
 }
 static double rk_pnbinom(double x,double size,double prob,int lower,int logp) {
     double k=floor(x+1e-7), r;
+    if(count(k) && huge_beta(prob,size,k+1,lower,logp,&r)) return r;
     if(logp && count(k) && prob>0 && prob<1 && log_beta_tail(prob,size,k+1,lower,&r)) return r;
     return pnbinom(x,size,prob,lower,logp);
 }

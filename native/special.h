@@ -115,7 +115,7 @@ static dd lbeta_dd(double a,double b) {
     /* Beyond the range of the exact sum, b is so much larger than a that
      * Gamma(b) / Gamma(a + b) = b^-a to full precision. */
     if(b>1e20) return a<1e3 ? sub(lgamma_pos(dd_of(a)),mul(dd_of(a),ln_dd(dd_of(b)))) : dd_of(NAN);
-    if(a>1e14) return dd_of(NAN);
+    if(a>1e16) return dd_of(NAN);
     /* ln Gamma(b) - ln Gamma(a + b), taking the difference analytically. */
     dd total=two_sum(a,b), ratio=divide(dd_of(a),dd_of(b));
     dd r=neg(mul(two_sum(b,-0.5),log1p_dd(ratio)));

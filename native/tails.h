@@ -9,6 +9,12 @@
 static double rk_qt(double p,double df,int lower,int logp) {
     if(!(df>0) || !(logp ? p<0 : p>0 && p<1)) return qt(p,df,lower,logp);
     if(p==(logp ? -M_LN2 : 0.5)) return isnan(qt(p,df,lower,logp)) ? NAN : 0;
+    /* Near the median, p - 1/2 is exact and two terms of the inverse series
+     * are enough: t = u + (df + 1) u^3 / (6 df), u = (p - 1/2) / density(0). */
+    if(!logp && fabs(p-0.5)<1e-4 && df>0.1) {
+        double u=(lower ? p-0.5 : 0.5-p)/dt(0,df,0);
+        return u*(1+(1+1/df)*u*u/6);
+    }
     if(df<1) {
         double direct=logp ? p : log(p);                 /* the tail given */
         double other=logp ? log1mexp(-p) : log1p(-p);    /* and its complement */

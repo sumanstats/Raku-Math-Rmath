@@ -1,7 +1,7 @@
 # function, first argument, named arguments, result of the same call in R 4.6.1.
 # "error": invalid input, for which this module raises X::Rmath::Domain (R gives a value or NaN).
 # Rows where R is inaccurate or wrong hold mpmath values instead: three qf rows,
-# and dcauchy and dweibull at 1e308.
+# dcauchy and dweibull at 1e308, and pweibull at the smallest double.
 dnorm	-Inf	mean=0;sd=1	0
 dnorm	-Inf	mean=0;sd=1;log=1	-Inf
 dnorm	-1e308	mean=0;sd=1	0
@@ -1741,7 +1741,7 @@ pweibull	0	shape=2;scale=1;lower_tail=0	1
 pweibull	0	shape=2;scale=1;log_p=1	-Inf
 pweibull	4.9406564584124654e-324	shape=2;scale=1	0
 pweibull	4.9406564584124654e-324	shape=2;scale=1;lower_tail=0	1
-pweibull	4.9406564584124654e-324	shape=2;scale=1;log_p=1	-Inf
+pweibull	4.9406564584124654e-324	shape=2;scale=1;log_p=1	-1488.8801438427624
 pweibull	0.5	shape=2;scale=1	0.22119921692859512
 pweibull	0.5	shape=2;scale=1;lower_tail=0	0.77880078307140488
 pweibull	0.5	shape=2;scale=1;log_p=1	-1.5086915494460322
