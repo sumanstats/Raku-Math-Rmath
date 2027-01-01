@@ -22,17 +22,22 @@ static double normal_mass(double z,double w) {
 }
 /* The range of k standard normals: P(range > w) if upper, else P(range <= w). */
 static double range_tail(double w,double k,int upper) {
-    double mode=sqrt(2*log(k)), h=fmin(0.125,0.5/sqrt(k)), from, to, sum=0;
+    /* The integrand is about 1 / sqrt(2 ln k) wide. */
+    double mode=sqrt(2*log(k)), h=fmin(0.125,0.5/sqrt(fmin(k,1000))), from, to, sum=0;
     if(upper) { from=fmin(w/2,0)-9; to=fmax(w/2,mode)+10; }
     else { from=-10; to=fmin(w,2*mode+10)+10; }
     for(double i=floor(from/h);i<=to/h;i++) {
         double z=i*h, term;
         if(upper) {
             double a=normal_cdf(z), ratio=a>0 ? normal_cdf(z-w)/a : 1;
-            term=ratio<1 ? normal_pdf(z)*pow(a,k-1)*-expm1((k-1)*log1p(-ratio)) : normal_pdf(z)*pow(a,k-1);
+            /* ln a from its complement near 1, so that k does not multiply
+             * a rounding error. */
+            double all=exp((k-1)*(a>0.5 ? log1p(-normal_cdf(-z)) : log(a)));
+            term=normal_pdf(z)*all*(ratio<1 ? -expm1((k-1)*log1p(-ratio)) : 1);
         } else {
             double mass=normal_mass(z,w);
-            term=mass>0 ? normal_pdf(z)*pow(mass,k-1) : 0;
+            double ln=mass>0.5 ? log1p(-(normal_cdf(-z)+normal_cdf(z-w))) : log(mass);
+            term=mass>0 ? normal_pdf(z)*exp((k-1)*ln) : 0;
         }
         sum+=term;
     }
@@ -63,9 +68,7 @@ static double range_integrand(const Range *r,double t) {
 static double log_studentized(double q,double groups,double k,double df,int upper) {
     if(isinf(df)) return log(ranges_tail(q,k,groups,upper));
     Range r={q,k,groups,df,0,upper};
-    dd half=dd_of(df/2);
-    dd c=sub(mul(half,ln_dd(half)),add(half,lgamma_pos(half)));
-    r.constant=c.hi+M_LN2;
+    r.constant=0.5*log(df/(4*M_PI))-stirlerr(df/2)+M_LN2;
     /* Find the peak by scanning, then refine it by golden section. */
     double best=0, top=range_integrand(&r,0), step=0.5;
     for(double t=-1;t>-800;t*=1.25) {
@@ -112,7 +115,7 @@ static double log_studentized(double q,double groups,double k,double df,int uppe
     return top+log(previous);
 }
 static int tukey_covers(double groups,double k,double df) {
-    return groups>=1 && groups<1e6 && k>=2 && k<=1000 && df>=2;
+    return groups>=1 && groups<1e6 && k>=2 && k<=1e6 && df>=2;
 }
 static double rk_ptukey(double q,double groups,double k,double df,int lower,int logp) {
     if(!(tukey_covers(groups,k,df) && q>0 && isfinite(q))) return ptukey(q,groups,k,df,lower,logp);

@@ -83,7 +83,7 @@ static double rkm_dispatch(int op,const double *a,int lt,int lp) {
  case 77: return rk_pnchisq(a[0],a[1],a[2],lt,lp);
  case 78: return rk_qnchisq(a[0],a[1],a[2],lt,lp);
  case 79: return rnchisq(a[0],a[1]);
- case 80: return dnbeta(a[0],a[1],a[2],a[3],lp);
+ case 80: return rk_dnbeta(a[0],a[1],a[2],a[3],lp);
  case 81: return rk_pnbeta(a[0],a[1],a[2],a[3],lt,lp);
  case 82: return rk_qnbeta(a[0],a[1],a[2],a[3],lt,lp);
  case 83: return rk_dnf(a[0],a[1],a[2],a[3],lp);

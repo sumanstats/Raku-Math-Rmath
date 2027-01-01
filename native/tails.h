@@ -111,19 +111,24 @@ static double log_total(const LogSum *s) { return s->top+log(s->sum); }
 
 /* ---- Noncentral chi-squared and beta: Poisson mixtures --------------- */
 
+#define NCP_LIMIT 1e6
 typedef struct { double half,x,y,a,b,df; int kind,lower; } Mixture;
 static double mixture_term(const Mixture *m,double j) {
     double weight=dpois(j,m->half,1);
     if(m->kind==0) return weight+dchisq(m->x,m->df+2*j,1);
     if(m->kind==2) return weight+pchisq(m->x,m->df+2*j,m->lower,1);
     /* pbeta at y, or from the complement w = 1 - y when y is near 1. */
-    return weight+(m->x<=0.5 ? pbeta(m->x,m->a+j,m->b,m->lower,1)
-                             : pbeta(m->y,m->b,m->a+j,!m->lower,1));
+    return weight+(m->x<=0.5 ? rk_pbeta(m->x,m->a+j,m->b,m->lower,1)
+                             : rk_pbeta(m->y,m->b,m->a+j,!m->lower,1));
 }
 /* Sum from the centre of the Poisson weights outwards until the terms are
  * falling and negligible. Returns the logarithm. */
 static double mixture_sum(const Mixture *m) {
+    /* With a huge ncp only a tiny x is left to the mixture; its terms peak far
+     * below the Poisson weights. */
     double centre=floor(m->half);
+    if(m->half>NCP_INTEGRAL/2)
+        centre=floor(fmax(0,chi_root(m->x,m->df,2*m->half)-(m->df/2-1))/2);
     LogSum s={-INFINITY,0};
     log_add(&s,mixture_term(m,centre));
     for(int step=1;step>=-1;step-=2) {
@@ -131,16 +136,20 @@ static double mixture_sum(const Mixture *m) {
         for(double j=centre+step;j>=0 && fabs(j-centre)<2e6;j+=step) {
             double term=mixture_term(m,j);
             log_add(&s,term);
+            if(isnan(term)) return term;
             if(term<=previous && (term<s.top-42 || term==-INFINITY)) break;
             previous=term;
         }
     }
     return s.sum>0 ? log_total(&s) : -INFINITY;
 }
-#define NCP_LIMIT 1e6
 
 static double rk_dnchisq(double x,double df,double ncp,int logp) {
-    if(!(x>0 && isfinite(x) && df>=0 && isfinite(df) && ncp>0 && ncp<=NCP_LIMIT))
+    if(chi_huge(x,df,ncp)) {
+        Chi c={df,ncp};
+        return from_log(chi_log_density(dd_of(x),&c),logp);
+    }
+    if(!(x>0 && isfinite(x) && df>=0 && isfinite(df) && ncp>0 && ncp<1e15))
         return dnchisq(x,df,ncp,logp);
     Mixture m={ncp/2,x,0,0,0,df,0,1};
     double r=mixture_sum(&m);
@@ -148,12 +157,13 @@ static double rk_dnchisq(double x,double df,double ncp,int logp) {
 }
 
 static double nchisq_log(double x,double df,double ncp,int lower) {
+    if(chi_huge(x,df,ncp)) return fmin(0,chi_huge_log(x,df,ncp,lower));
     Mixture m={ncp/2,x,0,0,0,df,2,lower};
     double r=mixture_sum(&m);
     return r>0 ? 0 : r;
 }
 static int nchisq_covers(double df,double ncp) {
-    return df>=0 && df<=1e7 && ncp>0 && ncp<=NCP_LIMIT;
+    return df>=0 && df<1e15 && ncp>0 && ncp<1e15;
 }
 static double rk_pnchisq(double x,double df,double ncp,int lower,int logp) {
     if(!(nchisq_covers(df,ncp) && x>0 && isfinite(x))) return pnchisq(x,df,ncp,lower,logp);
@@ -171,7 +181,8 @@ static double rk_qnchisq(double p,double df,double ncp,int lower,int logp) {
     if(other<direct) { lower=!lower; direct=other; }
     /* Solve for u = log x; f increases with u for either tail. */
 #define F(u) ((lower ? 1 : -1)*(nchisq_log(exp(u),df,ncp,lower)-direct))
-    double lo=log(df+ncp)-1, hi=log(df+ncp)+1, flo=F(lo), fhi=F(hi), step=1;
+    double step=fmin(1,4*sqrt(2*(df+2*ncp))/(df+ncp));
+    double lo=log(df+ncp)-step, hi=log(df+ncp)+step, flo=F(lo), fhi=F(hi);
     while(flo>0 && lo>-750) { hi=lo; fhi=flo; step*=2; lo-=step; flo=F(lo); }
     while(fhi<0 && hi<700) { lo=hi; flo=fhi; step*=2; hi+=step; fhi=F(hi); }
     if(flo>0) return 0;
@@ -191,10 +202,20 @@ static double rk_qnchisq(double p,double df,double ncp,int lower,int logp) {
 }
 
 static int nbeta_covers(double a,double b,double ncp) {
-    return a>0 && b>0 && a<=1e6 && b<=1e6 && ncp>0 && ncp<=NCP_LIMIT;
+    return a>0 && b>0 && a<1e14 && b<1e14 && ncp>0 && ncp<1e15;
 }
 /* log of the cumulative probability at y, with w = 1 - y given separately. */
+/* The mixture handles shapes above 1e6 only near the mean: far outside, its
+ * terms rise for millions of steps. */
+static int nbeta_near(double y,double a,double b,double ncp) {
+    if(a<=1e6 && b<=1e6) return 1;
+    double first=a+ncp/2, mean=first/(first+b);
+    double sd=sqrt(mean*(b/(first+b))/(first+b+1)+ncp/2*(b/(first+b))*(b/(first+b))/((first+b)*(first+b)));
+    return fabs(y-mean)<=100*sd;
+}
 static double nbeta_log(double y,double w,double a,double b,double ncp,int lower) {
+    if(beta_huge(a,b,w/y,ncp)) return fmin(0,beta_huge_log(a,b,w/y,ncp,lower));
+    if(!nbeta_near(y,a,b,ncp)) return pnbeta(y,a,b,ncp,lower,1);
     Mixture m={ncp/2,y,w,a,b,0,1,lower};
     double r=mixture_sum(&m);
     return r>0 ? 0 : r;
@@ -217,11 +238,23 @@ static double nbeta_logit_quantile(double p,double a,double b,double ncp,int low
     double direct=logp ? p : log(p), other=logp ? log1mexp(-p) : log1p(-p);
     if(other<direct) { lower=!lower; direct=other; }
     double lo=-1,hi=1;
+    if(ncp>NCP_INTEGRAL) {
+        /* Start at the numerator's mean over the denominator's quantile, and
+         * step by the spread of the numerator. */
+        double other_p=logp ? p : log(p);
+        double y=qchisq(other_p,2*b,!lower,1), mean=2*a+ncp;
+        double width=fmax(1e-3,8*sqrt(2*(2*a+2*ncp))/mean);
+        if(y>0 && isfinite(y)) { lo=log(mean/y)-width; hi=log(mean/y)+width; }
+    }
     /* f increases with u for either tail. */
-#define F(u) ((lower ? 1 : -1)*(nbeta_log(logistic(u),logistic(-(u)),a,b,ncp,lower)-direct))
+    /* Far outside, where shapes are huge, only the side of the root matters. */
+#define F(u) ((lower ? 1 : -1)*((nbeta_near(logistic(u),a,b,ncp) \
+    ? nbeta_log(logistic(u),logistic(-(u)),a,b,ncp,lower) \
+    : (logistic(u)<(a+ncp/2)/(a+ncp/2+b))==(lower!=0) ? -DBL_MAX/4 : 0)-direct))
     double flo=F(lo),fhi=F(hi);
-    while(flo>0 && lo>-1500) { hi=lo; fhi=flo; lo*=2; flo=F(lo); }
-    while(fhi<0 && hi<1500) { lo=hi; flo=fhi; hi*=2; fhi=F(hi); }
+    double grow=hi-lo;
+    while(flo>0 && lo>-1500) { hi=lo; fhi=flo; grow*=2; lo-=grow; flo=F(lo); }
+    while(fhi<0 && hi<1500) { lo=hi; flo=fhi; grow*=2; hi+=grow; fhi=F(hi); }
     if(flo>0) return lo;
     if(fhi<0) return hi;
     int side=0;
@@ -255,6 +288,11 @@ static double rk_qf(double p,double df1,double df2,int lower,int logp) {
     return df1>0 && df2>0 && df1<1e15 && df2<1e15 ? refine(&q,x,p,lower,logp) : x;
 }
 
+static double rk_dnbeta(double x,double a,double b,double ncp,int logp) {
+    if(!(x>0 && x<1 && beta_huge(a,b,(1-x)/x,ncp))) return dnbeta(x,a,b,ncp,logp);
+    double r=beta_huge_integral(a,b,(1-x)/x,ncp,-1,log(x));
+    return logp ? r : exp(r);
+}
 static double rk_pnbeta(double x,double a,double b,double ncp,int lower,int logp) {
     if(!(nbeta_covers(a,b,ncp) && x>0 && x<1)) return pnbeta(x,a,b,ncp,lower,logp);
     return nbeta_cdf(x,1-x,a,b,ncp,lower,logp);
@@ -342,25 +380,42 @@ static int nct_covers(double df,double ncp) {
  * when this one is close to 1. */
 static double nct_tail(double t,double df,double ncp,int lower) {
     NcT n={t,df,ncp,lower?0:1};
-    /* The integral does not settle for a vanishing df: use pnt() there. */
-    if(df<0.01) return pnt(t,df,ncp,lower,1);
-    double r=nct_log(&n);
-    if(r>-M_LN2) { n.kind=lower?1:0; r=log1mexp(-fmin(nct_log(&n),-DBL_MIN)); }
+    int extreme=student_extreme(t,df,ncp);
+    /* Neither integral applies: use pnt() there. */
+    if(!extreme && df<0.01) return pnt(t,df,ncp,lower,1);
+    double r=extreme ? student_integral(t,df,ncp,!lower) : nct_log(&n);
+    if(r>-M_LN2) {
+        n.kind=lower?1:0;
+        double other=extreme ? student_integral(t,df,ncp,lower) : nct_log(&n);
+        r=log1mexp(-fmin(other,-DBL_MIN));
+    }
     return r;
 }
 static double rk_pnt(double t,double df,double ncp,int lower,int logp) {
     /* Standalone pnt() returns 1 for a NaN argument. */
     if(isnan(t) || isnan(df) || isnan(ncp)) return t+df+ncp;
-    if(!(nct_covers(df,ncp) && fabs(t)<1e150)) return pnt(t,df,ncp,lower,logp);
+    if(!(ncp!=0 && (student_extreme(t,df,ncp) || (nct_covers(df,ncp) && fabs(t)<1e150))))
+        return pnt(t,df,ncp,lower,logp);
     double r=nct_tail(t,df,ncp,lower);
     return logp ? r : exp(r);
 }
 /* dnf() gives NaN at infinity, where the density is zero. */
 static double rk_dnf(double x,double df1,double df2,double ncp,int logp) {
     if(x==INFINITY && df1>0 && df2>0 && ncp>=0 && isfinite(ncp)) return logp ? -INFINITY : 0;
+    double scaled=x*(df1/df2);
+    if(x>0 && isfinite(x) && beta_huge(df1/2,df2/2,1/scaled,ncp)) {
+        double y=scaled/(1+scaled);
+        double r=beta_huge_integral(df1/2,df2/2,1/scaled,ncp,-1,log(y));
+        r+=log(df1/df2)-2*log1p(scaled);
+        return logp ? r : exp(r);
+    }
     return dnf(x,df1,df2,ncp,logp);
 }
 static double rk_dnt(double t,double df,double ncp,int logp) {
+    if(ncp!=0 && student_extreme(t,df,ncp)) {
+        double r=student_integral(t,df,ncp,2);
+        return logp ? r : exp(r);
+    }
     if(!(nct_covers(df,ncp) && fabs(t)<1e150)) return dnt(t,df,ncp,logp);
     NcT n={t,df,ncp,2};
     double r=nct_log(&n);
@@ -368,7 +423,7 @@ static double rk_dnt(double t,double df,double ncp,int logp) {
 }
 static double rk_qnt(double p,double df,double ncp,int lower,int logp) {
     /* The bounded search below also covers a vanishing df, where qnt() loops. */
-    if(!(nct_covers(fmax(df,0.01),ncp) && df>0 && (logp ? p<0 && isfinite(p) : p>0 && p<1)))
+    if(!(ncp!=0 && df>0 && df<1e15 && fabs(ncp)<1e15 && (logp ? p<0 && isfinite(p) : p>0 && p<1)))
         return qnt(p,df,ncp,lower,logp);
     double direct=logp ? p : log(p), other=logp ? log1mexp(-p) : log1p(-p);
     if(other<direct) { lower=!lower; direct=other; }

@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <limits.h>
 #include <float.h>
+#include <stdlib.h>
 #include <math.h>
 #include <setjmp.h>
 #if defined(_WIN32)
@@ -334,6 +335,7 @@ static double rk_qhyper(double p,double red,double black,double n,int lower,int 
 #include "distributions.h"
 #include "closed.h"
 #include "tukey.h"
+#include "noncentral.h"
 #include "tails.h"
 #include "dispatch.inc"
 RK_API int rkm_eval(int op,size_t n,int arity,const double *args,int lt,int lp,RkmRng *r,double *out) {

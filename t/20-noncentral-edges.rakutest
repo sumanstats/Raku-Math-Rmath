@@ -1,0 +1,99 @@
+# Author: Dr Suman Khanal
+# Noncentral d, p and q functions at infinities, signed zeros, the smallest and
+# largest doubles, NaN and invalid parameters, with ordinary and extreme
+# parameters. The expected values follow from the definitions.
+use v6.d;
+use Test;
+use Math::Rmath;
+
+my $tiny = 4.9406564584124654e-324;
+my $huge = 1.7976931348623157e308;
+
+sub outcome(&call) {
+    my $got;
+    {
+        $got = call().at(0);
+        CATCH { when X::Rmath::Domain { return 'error' } }
+    }
+    $got
+}
+sub check(&call, $want, Str $what) {
+    my $got = outcome(&call);
+    my $same = $want eqv 'error' ?? $got eqv 'error'
+        !! $got eqv 'error' ?? False
+        !! $want.isNaN ?? $got.isNaN
+        !! $got == $want;
+    ok $same, "$what is $want" or diag "got {$got.Str}";
+}
+
+# name, d, p, q, parameters, lower and upper end of the support
+my @families =
+    ['chisq', &dchisq, &pchisq, &qchisq, [{df => 3, ncp => 2},       {df => 3, ncp => 1e8}],     0,    Inf],
+    ['beta',  &dbeta,  &pbeta,  &qbeta,  [{shape1 => 2, shape2 => 3, ncp => 2},
+                                          {shape1 => 2, shape2 => 3, ncp => 1e8}],              0,    1],
+    ['f',     &df,     &pf,     &qf,     [{df1 => 4, df2 => 6, ncp => 2},
+                                          {df1 => 4, df2 => 6, ncp => 1e8}],                    0,    Inf],
+    ['t',     &dt,     &pt,     &qt,     [{df => 5, ncp => 1.5},     {df => 5, ncp => -1e6},
+                                          {df => 0.001, ncp => 2},   {df => 1e9, ncp => 3}],    -Inf, Inf];
+
+for @families -> ($name, &d, &p, &q, @parameters, $from, $to) {
+    for @parameters -> %named {
+        subtest "$name {%named.sort.map({ "{.key}={.value}" }).join(' ')}", {
+            for -Inf, -$huge, -1, -0e0, 0e0 -> $x {
+                next if $from == -Inf && $x != -Inf && $x != -$huge;
+                # With a tiny df the tail at -1e308 is not small; see 19-extreme.
+                next if $x == -$huge && %named<df> eqv 0.001;
+                check { p($x, |%named) }, 0, "p($x)";
+                check { p($x, |%named, :!lower_tail) }, 1, "upper p($x)";
+                check { d($x, |%named) }, 0, "d($x)" if $x < 0 || $from == -Inf;
+            }
+            for $to, $huge, Inf -> $x {
+                next if $x < $to;
+                check { p($x, |%named) }, 1, "p($x)" unless $x == $huge && $to == Inf && %named<df> eqv 0.001;
+                check { d($x, |%named) }, 0, "d($x)" if $x > $to || $x == Inf;
+            }
+            check { d(NaN, |%named) }, NaN, 'd(NaN)';
+            check { p(NaN, |%named) }, NaN, 'p(NaN)';
+            check { q(NaN, |%named) }, NaN, 'q(NaN)';
+            check { q(0, |%named) }, $from, 'q(0)';
+            check { q(1, |%named) }, $to, 'q(1)';
+            check { q(0, |%named, :!lower_tail) }, $to, 'upper q(0)';
+            check { q(-Inf, |%named, :log_p) }, $from, 'q of log 0';
+            check { q(0, |%named, :log_p) }, $to, 'q of log 1';
+            check { q(-0.5e0, |%named) }, 'error', 'q(-0.5)';
+            check { q(1.5e0, |%named) }, 'error', 'q(1.5)';
+            check { q(1e0, |%named, :log_p) }, 'error', 'q(1, log)';
+            # The smallest positive argument stays in range and does not fail.
+            my $p = outcome({ p($tiny, |%named) });
+            ok $p ~~ Numeric && 0 <= $p <= 1, 'p of the smallest double is a probability';
+            my $dens = outcome({ d($tiny, |%named) });
+            ok $dens ~~ Numeric && $dens >= 0, 'd of the smallest double is not negative';
+        }
+    }
+}
+
+# Invalid parameters raise; NaN parameters give NaN.
+for (&pchisq, {df => -1, ncp => 1}), (&pchisq, {df => 1, ncp => -1}),
+    (&pbeta, {shape1 => -1, shape2 => 1, ncp => 1e8}), (&pbeta, {shape1 => 1, shape2 => 1, ncp => -1}),
+    (&pf, {df1 => -1, df2 => 1, ncp => 1e8}), (&pt, {df => -1, ncp => 1e8}),
+    (&pt, {df => 0, ncp => 2}) -> (&p, %named) {
+    check { p(0.5e0, |%named) }, 'error', "{&p.name} {%named.sort.map({ "{.key}={.value}" }).join(' ')}";
+}
+check { pchisq(1, :df(NaN), :ncp(1e8)) }, NaN, 'pchisq with df NaN';
+check { pbeta(0.5, :shape1(2), :shape2(3), :ncp(NaN)) }, NaN, 'pbeta with ncp NaN';
+check { pt(1, :df(NaN), :ncp(1e8)) }, NaN, 'pt with df NaN';
+
+# Overflow and underflow: a far tail is 0, and its logarithm stays finite.
+check { pchisq(1e7, :df(3), :ncp(1e8)) }, 0, 'pchisq underflows';
+ok pchisq(9e7, :df(3), :ncp(1e8), :log_p).at(0) ~~ -Inf ^..^ -1e4, 'its logarithm does not';
+ok pt(9e5, :df(1e9), :ncp(1e6), :log_p).at(0) ~~ -Inf ^..^ -1e6, 'nor does a far t tail';
+
+# The two tails add to one on both sides of each change of method.
+for 199999e0, 200001e0 -> $ncp {
+    is-approx pchisq($ncp, :df(3), :$ncp).at(0) + pchisq($ncp, :df(3), :$ncp, :!lower_tail).at(0), 1,
+        1e-12, "chisq tails at ncp $ncp";
+    is-approx pbeta($ncp / ($ncp + 6), :shape1(2), :shape2(3), :$ncp).at(0) +
+        pbeta($ncp / ($ncp + 6), :shape1(2), :shape2(3), :$ncp, :!lower_tail).at(0), 1,
+        1e-12, "beta tails at ncp $ncp";
+}
+done-testing;
