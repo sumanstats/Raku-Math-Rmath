@@ -96,8 +96,8 @@ static double rkm_dispatch(int op,const double *a,int lt,int lp) {
  case 90: return pnbinom_mu(a[0],a[1],a[2],lt,lp);
  case 91: return rk_qnbinom_mu(a[0],a[1],a[2],lt,lp);
  case 92: return rnbinom_mu(a[0],a[1]);
- case 93: return ptukey(a[0],a[1],a[2],a[3],lt,lp);
- case 94: return qtukey(a[0],a[1],a[2],a[3],lt,lp);
+ case 93: return rk_ptukey(a[0],a[1],a[2],a[3],lt,lp);
+ case 94: return rk_qtukey(a[0],a[1],a[2],a[3],lt,lp);
  case 95: return rk_gamma(a[0]);
  case 96: return rk_lgamma(a[0]);
  case 97: return rk_digamma(a[0]);

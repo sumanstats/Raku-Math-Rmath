@@ -65,8 +65,9 @@ my @cases = (
     ['dsignrank',  dsignrank(5, :n(6)).to_scalar,                              0.046875000000000035e0],
     ['psignrank',  psignrank(5, :n(6)).to_scalar,                              0.15625000000000006e0],
     ['qsignrank',  qsignrank(0.5, :n(6)).to_scalar,                            10e0],
-    ['ptukey',     ptukey(3.5, :nmeans(4), :df(10)).to_scalar,                 0.87511343864000224e0],
-    ['qtukey',     qtukey(0.95, :nmeans(4), :df(10)).to_scalar,                4.3265821158506474e0],
+    # mpmath values: R integrates the studentized range only to about 1e-8.
+    ['ptukey',     ptukey(3.5, :nmeans(4), :df(10)).to_scalar,                 0.87511343864625058e0],
+    ['qtukey',     qtukey(0.95, :nmeans(4), :df(10)).to_scalar,                4.3265821157312265e0],
     ['gamma',      gamma(4.5).to_scalar,                                       11.63172839656745e0],
     ['lgamma',     lgamma(4.5).to_scalar,                                      2.4537365708424423e0],
     ['digamma',    digamma(2.5).to_scalar,                                     0.70315664064524341e0],

@@ -1,0 +1,150 @@
+/* The studentized range. Mathlib integrates to about 1e-7 and forms the upper
+ * tail as 1 - lower, so small tails are lost. Here each tail is integrated
+ * directly, with the trapezoidal rule, which converges geometrically for these
+ * smooth integrands. GPL-2-or-later. Included by bridge.c after special.h. */
+
+static double normal_pdf(double z) { return exp(-z*z/2)*0.3989422804014326779; }
+static double normal_cdf(double z) { return erfc(-z*M_SQRT1_2)/2; }
+/* Phi(z) - Phi(z - w) without cancellation. */
+static double normal_mass(double z,double w) {
+    if(w<1) {
+        static const double node[]={0.1834346424956498,0.5255324099163290,
+                                    0.7966664774136267,0.9602898564975363};
+        static const double weight[]={0.3626837833783620,0.3137066458778873,
+                                      0.2223810344533745,0.1012285362903763};
+        double middle=z-w/2, sum=0;
+        for(int i=0;i<4;i++)
+            sum+=weight[i]*(normal_pdf(middle-w/2*node[i])+normal_pdf(middle+w/2*node[i]));
+        return sum*w/2;
+    }
+    if(z-w>0) return (erfc((z-w)*M_SQRT1_2)-erfc(z*M_SQRT1_2))/2;
+    return normal_cdf(z)-normal_cdf(z-w);
+}
+/* The range of k standard normals: P(range > w) if upper, else P(range <= w). */
+static double range_tail(double w,double k,int upper) {
+    double mode=sqrt(2*log(k)), h=fmin(0.125,0.5/sqrt(k)), from, to, sum=0;
+    if(upper) { from=fmin(w/2,0)-9; to=fmax(w/2,mode)+10; }
+    else { from=-10; to=fmin(w,2*mode+10)+10; }
+    for(double i=floor(from/h);i<=to/h;i++) {
+        double z=i*h, term;
+        if(upper) {
+            double a=normal_cdf(z), ratio=a>0 ? normal_cdf(z-w)/a : 1;
+            term=ratio<1 ? normal_pdf(z)*pow(a,k-1)*-expm1((k-1)*log1p(-ratio)) : normal_pdf(z)*pow(a,k-1);
+        } else {
+            double mass=normal_mass(z,w);
+            term=mass>0 ? normal_pdf(z)*pow(mass,k-1) : 0;
+        }
+        sum+=term;
+    }
+    return k*h*sum;
+}
+/* The same for the largest of `groups` independent ranges. */
+static double ranges_tail(double w,double k,double groups,int upper) {
+    if(!(w>0)) return upper;
+    if(upper) {
+        if(w>80) return 0;
+        double one=range_tail(w,k,1);
+        if(one>0.5) one=1-range_tail(w,k,0);
+        return groups==1 ? one : -expm1(groups*log1p(-one));
+    }
+    double one=w>80 ? 1 : range_tail(w,k,0);
+    if(one>0.5) return exp(groups*log1p(-range_tail(w,k,1)));
+    return groups==1 ? one : pow(one,groups);
+}
+/* ln of the integrand over t = ln s, where df s^2 is chi-squared with df. */
+typedef struct { double q,k,groups,df,constant; int upper; } Range;
+static double range_integrand(const Range *r,double t) {
+    double density=r->constant+r->df*(t-expm1(2*t)/2);
+    if(!(density>-750)) return -INFINITY;
+    double tail=ranges_tail(r->q*exp(t),r->k,r->groups,r->upper);
+    return tail>0 ? density+log(tail) : -INFINITY;
+}
+/* ln P(Q > q) if upper, else ln P(Q <= q). */
+static double log_studentized(double q,double groups,double k,double df,int upper) {
+    if(isinf(df)) return log(ranges_tail(q,k,groups,upper));
+    Range r={q,k,groups,df,0,upper};
+    dd half=dd_of(df/2);
+    dd c=sub(mul(half,ln_dd(half)),add(half,lgamma_pos(half)));
+    r.constant=c.hi+M_LN2;
+    /* Find the peak by scanning, then refine it by golden section. */
+    double best=0, top=range_integrand(&r,0), step=0.5;
+    for(double t=-1;t>-800;t*=1.25) {
+        double v=range_integrand(&r,t);
+        if(v>top) { top=v; best=t; }
+    }
+    for(double t=0.25;t<6;t+=0.25) {
+        double v=range_integrand(&r,t);
+        if(v>top) { top=v; best=t; }
+    }
+    if(top==-INFINITY) return -INFINITY;
+    step=fmax(0.5,fabs(best)*0.3);
+    for(int i=0;i<60 && step>1e-3/sqrt(df);i++) {
+        double left=range_integrand(&r,best-step), right=range_integrand(&r,best+step);
+        if(left>top && left>=right) { top=left; best-=step; }
+        else if(right>top) { top=right; best+=step; }
+        else step/=2;
+    }
+    /* The width, from where the integrand has fallen by a factor e^2. */
+    double width=1/sqrt(df);
+    for(int i=0;i<80;i++) {
+        if(top-fmin(range_integrand(&r,best+width),range_integrand(&r,best-width))<2) width*=1.5;
+        else if(top-fmax(range_integrand(&r,best+width),range_integrand(&r,best-width))>4) width/=1.5;
+        else break;
+    }
+    /* Trapezoidal sum, halving the step until it no longer changes. */
+    double h=fmin(width/3,0.5), previous=0, sum=1;
+    for(int pass=0;pass<7;pass++) {
+        for(int direction=-1;direction<=1;direction+=2) {
+            int small=0;
+            for(long i=1;i<20000 && small<3;i+=pass ? 2 : 1) {
+                double v=exp(range_integrand(&r,best+direction*i*h)-top);
+                sum+=v;
+                if(v<1e-18*sum) small++; else small=0;
+            }
+        }
+        double area=sum*h;
+        /* The error falls geometrically as the step is halved, so agreement to
+         * 1e-9 leaves the newer sum at rounding level. */
+        if(pass && fabs(area-previous)<=1e-9*area) { previous=area; break; }
+        previous=area;
+        h/=2;
+    }
+    return top+log(previous);
+}
+static int tukey_covers(double groups,double k,double df) {
+    return groups>=1 && groups<1e6 && k>=2 && k<=1000 && df>=2;
+}
+static double rk_ptukey(double q,double groups,double k,double df,int lower,int logp) {
+    if(!(tukey_covers(groups,k,df) && q>0 && isfinite(q))) return ptukey(q,groups,k,df,lower,logp);
+    double v=log_studentized(q,groups,k,df,!lower);
+    /* Near 1, the other tail gives the digits. */
+    if(v>-M_LN2) v=log1p(-exp(log_studentized(q,groups,k,df,lower)));
+    return logp ? v : exp(v);
+}
+/* Invert the smaller tail in ln q: bracket, then the Illinois method. */
+static double rk_qtukey(double p,double groups,double k,double df,int lower,int logp) {
+    if(!(tukey_covers(groups,k,df) && (logp ? p<0 && isfinite(p) : p>0 && p<1)))
+        return qtukey(p,groups,k,df,lower,logp);
+    double target;
+    if(logp) {
+        if(p>-M_LN2) { target=log(-expm1(p)); lower=!lower; } else target=p;
+    } else if(p>0.5) { target=log1p(-p); lower=!lower; } else target=log(p);
+    int upper=!lower;
+    double sign=upper ? -1 : 1;                  /* so that gap grows with q */
+#define GAP(x) (sign*(log_studentized(exp(x),groups,k,df,upper)-target))
+    double a=log(4.0), b=a, fa=GAP(a), fb=fa, step=0.5;
+    for(int i=0;i<60 && fa>0;i++,step*=2) { b=a; fb=fa; a-=step; fa=GAP(a); }
+    for(int i=0;i<60 && fb<0;i++,step*=2) { a=b; fa=fb; b+=step; fb=GAP(b); }
+    if(!(fa<=0 && fb>=0)) return fa>0 ? 0 : INFINITY;
+    int side=0;
+    for(int i=0;i<100 && b-a>2e-15*fmax(1,fabs(a));i++) {
+        double x=isfinite(fa) && isfinite(fb) && fb!=fa ? b-fb*(b-a)/(fb-fa) : (a+b)/2;
+        if(!(x>a && x<b)) x=(a+b)/2;
+        double fx=GAP(x);
+        if(fabs(fx)<5e-14) return exp(x);
+        if(fx<0) { a=x; fa=fx; if(side<0) fb/=2; side=-1; }
+        else { b=x; fb=fx; if(side>0) fa/=2; side=1; }
+    }
+#undef GAP
+    return exp((a+b)/2);
+}

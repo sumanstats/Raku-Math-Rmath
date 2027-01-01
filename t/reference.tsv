@@ -94,8 +94,8 @@ dnbinom	nbinom_mu	x=1,size=6,mu=2	0.26696777343749989
 pnbinom	nbinom_mu	q=1,size=6,mu=2	0.44494628906250011
 qnbinom	nbinom_mu	p=0.37,size=6,mu=2	1
 rnbinom	nbinom_mu	n=3,size=6,mu=2	2,3,3
-ptukey	tukey	q=1,nranges=1,nmeans=3,df=7	0.23281551377683121
-qtukey	tukey	p=0.37,nranges=1,nmeans=3,df=7	1.3399707291860243
+ptukey	tukey	q=1,nranges=1,nmeans=3,df=7	0.23281551382447954
+qtukey	tukey	p=0.37,nranges=1,nmeans=3,df=7	1.3399707289193319
 gamma		x=1	1
 lgamma		x=1	0
 digamma		x=1	-0.57721566490153231
