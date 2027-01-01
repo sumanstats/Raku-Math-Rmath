@@ -1,6 +1,7 @@
 # Author: Dr Suman Khanal
-# Densities with very large parameters and quantiles of probabilities close to
-# 1, against mpmath. The values are in extreme-reference.tsv. The error allowed
+# Densities with very large parameters, quantiles of probabilities close to 1,
+# and far tails of the closed-form distributions, against mpmath. The values are
+# in extreme-reference.tsv. The error allowed
 # is relative; for a logarithm it is relative to the larger of 1 and the value.
 use v6.d;
 use Test;

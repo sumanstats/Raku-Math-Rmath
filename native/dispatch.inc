@@ -3,9 +3,9 @@ static const int rkm_arities[]={3,3,3,2,3,3,3,2,3,3,3,2,3,3,3,2,3,3,3,2,2,2,2,1,
 static const int rkm_random[]={0,0,0,1,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
 static double rkm_dispatch(int op,const double *a,int lt,int lp) {
  switch(op) {
- case 0: return dnorm(a[0],a[1],a[2],lp);
- case 1: return pnorm(a[0],a[1],a[2],lt,lp);
- case 2: return qnorm(a[0],a[1],a[2],lt,lp);
+ case 0: return rk_dnorm(a[0],a[1],a[2],lp);
+ case 1: return rk_pnorm(a[0],a[1],a[2],lt,lp);
+ case 2: return rk_qnorm(a[0],a[1],a[2],lt,lp);
  case 3: return rnorm(a[0],a[1]);
  case 4: return mv_dunif(a[0],a[1],a[2],lp);
  case 5: return mv_punif(a[0],a[1],a[2],lt,lp);
@@ -19,8 +19,8 @@ static double rkm_dispatch(int op,const double *a,int lt,int lp) {
  case 13: return pbeta(a[0],a[1],a[2],lt,lp);
  case 14: return rk_qbeta(a[0],a[1],a[2],lt,lp);
  case 15: return rbeta(a[0],a[1]);
- case 16: return dlnorm(a[0],a[1],a[2],lp);
- case 17: return plnorm(a[0],a[1],a[2],lt,lp);
+ case 16: return rk_dlnorm(a[0],a[1],a[2],lp);
+ case 17: return rk_plnorm(a[0],a[1],a[2],lt,lp);
  case 18: return qlnorm(a[0],a[1],a[2],lt,lp);
  case 19: return rlnorm(a[0],a[1]);
  case 20: return rk_dchisq(a[0],a[1],lp);
@@ -39,16 +39,16 @@ static double rkm_dispatch(int op,const double *a,int lt,int lp) {
  case 33: return pbinom(a[0],a[1],a[2],lt,lp);
  case 34: return qbinom(a[0],a[1],a[2],lt,lp);
  case 35: return rbinom(a[0],a[1]);
- case 36: return dcauchy(a[0],a[1],a[2],lp);
- case 37: return pcauchy(a[0],a[1],a[2],lt,lp);
+ case 36: return rk_dcauchy(a[0],a[1],a[2],lp);
+ case 37: return rk_pcauchy(a[0],a[1],a[2],lt,lp);
  case 38: return qcauchy(a[0],a[1],a[2],lt,lp);
  case 39: return rcauchy(a[0],a[1]);
- case 40: return dexp(a[0],a[1],lp);
- case 41: return pexp(a[0],a[1],lt,lp);
- case 42: return qexp(a[0],a[1],lt,lp);
+ case 40: return rk_dexp(a[0],a[1],lp);
+ case 41: return rk_pexp(a[0],a[1],lt,lp);
+ case 42: return rk_qexp(a[0],a[1],lt,lp);
  case 43: return rexp(a[0]);
- case 44: return dgeom(a[0],a[1],lp);
- case 45: return pgeom(a[0],a[1],lt,lp);
+ case 44: return rk_dgeom(a[0],a[1],lp);
+ case 45: return rk_pgeom(a[0],a[1],lt,lp);
  case 46: return qgeom(a[0],a[1],lt,lp);
  case 47: return rgeom(a[0]);
  case 48: return dhyper(a[0],a[1],a[2],a[3],lp);
@@ -63,12 +63,12 @@ static double rkm_dispatch(int op,const double *a,int lt,int lp) {
  case 57: return ppois(a[0],a[1],lt,lp);
  case 58: return qpois(a[0],a[1],lt,lp);
  case 59: return rpois(a[0]);
- case 60: return dweibull(a[0],a[1],a[2],lp);
- case 61: return pweibull(a[0],a[1],a[2],lt,lp);
- case 62: return qweibull(a[0],a[1],a[2],lt,lp);
+ case 60: return rk_dweibull(a[0],a[1],a[2],lp);
+ case 61: return rk_pweibull(a[0],a[1],a[2],lt,lp);
+ case 62: return rk_qweibull(a[0],a[1],a[2],lt,lp);
  case 63: return rweibull(a[0],a[1]);
- case 64: return dlogis(a[0],a[1],a[2],lp);
- case 65: return plogis(a[0],a[1],a[2],lt,lp);
+ case 64: return rk_dlogis(a[0],a[1],a[2],lp);
+ case 65: return rk_plogis(a[0],a[1],a[2],lt,lp);
  case 66: return qlogis(a[0],a[1],a[2],lt,lp);
  case 67: return rlogis(a[0],a[1]);
  case 68: rkm_wilcox_prepare(a[1],a[2]); return dwilcox(a[0],a[1],a[2],lp);

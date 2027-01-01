@@ -1,6 +1,7 @@
 # function, first argument, named arguments, result of the same call in R 4.6.1.
 # "error": invalid input, for which this module raises X::Rmath::Domain (R gives a value or NaN).
-# Three qf rows hold mpmath values instead, because R is inaccurate there.
+# Rows where R is inaccurate or wrong hold mpmath values instead: three qf rows,
+# and dcauchy and dweibull at 1e308.
 dnorm	-Inf	mean=0;sd=1	0
 dnorm	-Inf	mean=0;sd=1;log=1	-Inf
 dnorm	-1e308	mean=0;sd=1	0
@@ -1021,7 +1022,7 @@ qbinom	1	size=10;prob=1.5	error
 dcauchy	-Inf	location=0;scale=1	0
 dcauchy	-Inf	location=0;scale=1;log=1	-Inf
 dcauchy	-1e308	location=0;scale=1	0
-dcauchy	-1e308	location=0;scale=1;log=1	-Inf
+dcauchy	-1e308	location=0;scale=1;log=1	-1419.5371471701815
 dcauchy	-1	location=0;scale=1	0.15915494309189535
 dcauchy	-1	location=0;scale=1;log=1	-1.8378770664093453
 dcauchy	-0	location=0;scale=1	0.31830988618379069
@@ -1037,7 +1038,7 @@ dcauchy	1	location=0;scale=1;log=1	-1.8378770664093453
 dcauchy	2.5	location=0;scale=1	0.043904811887419404
 dcauchy	2.5	location=0;scale=1;log=1	-3.1257313547159837
 dcauchy	1e308	location=0;scale=1	0
-dcauchy	1e308	location=0;scale=1;log=1	-Inf
+dcauchy	1e308	location=0;scale=1;log=1	-1419.5371471701815
 dcauchy	Inf	location=0;scale=1	0
 dcauchy	Inf	location=0;scale=1;log=1	-Inf
 dcauchy	NaN	location=0;scale=1	NaN
@@ -1711,8 +1712,8 @@ dweibull	1	shape=2;scale=1	0.73575888234288467
 dweibull	1	shape=2;scale=1;log=1	-0.30685281944005471
 dweibull	2.5	shape=2;scale=1	0.0096522706811385459
 dweibull	2.5	shape=2;scale=1;log=1	-4.6405620875658995
-dweibull	1e308	shape=2;scale=1	NaN
-dweibull	1e308	shape=2;scale=1;log=1	NaN
+dweibull	1e308	shape=2;scale=1	0
+dweibull	1e308	shape=2;scale=1;log=1	-Inf
 dweibull	Inf	shape=2;scale=1	0
 dweibull	Inf	shape=2;scale=1;log=1	-Inf
 dweibull	NaN	shape=2;scale=1	NaN
