@@ -15,6 +15,7 @@ static dd scale2(dd a,int e) { return (dd){ldexp(a.hi,e),ldexp(a.lo,e)}; }
 
 /* e^a: reduce by ln 2, then by 2^9, sum the series of e^r - 1 and square up. */
 static dd exp_dd(dd a) {
+    if(isnan(a.hi)) return a;
     if(a.hi>709.79) return dd_of(INFINITY);
     if(a.hi<-746) return dd_of(0);
     double k=nearbyint(a.hi/DD_LN2.hi);

@@ -151,6 +151,11 @@ static double rk_qweibull(double p,double shape,double scale,int lower,int logp)
         if(!(h.hi>0 && isfinite(h.hi))) return qweibull(p,shape,scale,lower,logp);
         w=ln_dd(h);
     }
+    /* A tiny shape sends the quantile out of range. */
+    double estimate=log(scale)+w.hi/shape;
+    if(estimate>710) return INFINITY;
+    if(estimate<-746) return 0;
+    if(shape<1e-300) return qweibull(p,shape,scale,lower,logp);
     dd l=add(ln_dd(dd_of(scale)),divide(w,dd_of(shape)));
     return from_log(l,0);
 }

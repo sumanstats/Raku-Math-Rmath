@@ -2384,3 +2384,6 @@ ptukey	27.325441235078223	nmeans=8.0;df=20.0;lower_tail=0	5.333993765276812e-13	
 ptukey	14.135811327849584	nmeans=3.0;df=120.0;lower_tail=1	1.0	1e-12
 ptukey	28.31554106512603	nmeans=100.0;df=10.0;lower_tail=1	0.9999987044897277	1e-12
 ptukey	0.38569886161528844	nmeans=8.0;df=5.0;lower_tail=1	1.8571761245150418e-05	1e-12
+qweibull	0.9	shape=1e-320;scale=1.0	Inf	1e-13
+qweibull	0.1	shape=1e-320;scale=1.0	0.0	1e-13
+qweibull	0.9	shape=1e-305;scale=2.0	Inf	1e-13
