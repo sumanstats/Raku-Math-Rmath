@@ -1,0 +1,131 @@
+/* Densities that stay accurate for very large parameters, and quantiles that
+ * stay accurate for probabilities close to 1. GPL-2-or-later. Included by
+ * bridge.c after special.h. Edge cases and invalid input go to Mathlib. */
+
+/* ---- Densities -------------------------------------------------------- */
+
+/* The terms of a log density reach about 1e17 and cancel, so they are formed in
+ * double-double. Parameters beyond 1e15 are left to Mathlib. */
+static int usual(double v) { return v>1e-300 && v<1e16; }
+static int count(double v) { return v>=0 && v<1e16 && v==floor(v); }
+static double from_log(dd l,int logp) {
+    if(logp) return l.hi;
+    if(l.hi>709.78) return INFINITY;
+    return l.hi<-708 ? exp(l.hi)*(1+l.lo) : exp_dd(l).hi;
+}
+static dd times(double a,dd b) { return mul(dd_of(a),b); }
+
+static double rk_dpois(double x,double lambda,int logp) {
+    if(!(count(x) && usual(lambda))) return dpois(x,lambda,logp);
+    dd l=sub(times(x,ln_dd(dd_of(lambda))),dd_of(lambda));
+    return from_log(sub(l,lgamma_pos(two_sum(x,1))),logp);
+}
+static double rk_dbinom(double x,double n,double p,int logp) {
+    if(!(count(x) && count(n) && x<=n && p>1e-300 && p<1)) return dbinom(x,n,p,logp);
+    dd l=sub(lgamma_pos(two_sum(n,1)),add(lgamma_pos(two_sum(x,1)),lgamma_pos(two_sum(n-x,1))));
+    l=add(l,times(x,ln_dd(dd_of(p))));
+    return from_log(add(l,times(n-x,log1p_dd(dd_of(-p)))),logp);
+}
+/* The negative binomial with ln p and ln (1 - p) given. */
+static double nbinom_density(double x,double size,dd log_p,dd log_q,int logp) {
+    dd l=sub(lgamma_pos(two_sum(size,x)),add(lgamma_pos(two_sum(x,1)),lgamma_pos(dd_of(size))));
+    return from_log(add(l,add(times(size,log_p),times(x,log_q))),logp);
+}
+static double rk_dnbinom(double x,double size,double prob,int logp) {
+    if(!(count(x) && usual(size) && prob>1e-300 && prob<1)) return dnbinom(x,size,prob,logp);
+    return nbinom_density(x,size,ln_dd(dd_of(prob)),log1p_dd(dd_of(-prob)),logp);
+}
+static double rk_dnbinom_mu(double x,double size,double mu,int logp) {
+    if(!(count(x) && usual(size) && usual(mu))) return dnbinom_mu(x,size,mu,logp);
+    dd total=two_sum(size,mu);
+    return nbinom_density(x,size,neg(log1p_dd(divide(dd_of(mu),dd_of(size)))),
+                          sub(ln_dd(dd_of(mu)),ln_dd(total)),logp);
+}
+static dd gamma_log_density(double x,double shape,double scale) {
+    dd ratio=divide(dd_of(x),dd_of(scale));
+    dd l=sub(times(shape-1,ln_dd(ratio)),ratio);
+    return sub(l,add(lgamma_pos(dd_of(shape)),ln_dd(dd_of(scale))));
+}
+static double rk_dgamma(double x,double shape,double scale,int logp) {
+    if(!(usual(x) && usual(shape) && usual(scale) && x/scale>1e-290 && x/scale<1e15))
+        return dgamma(x,shape,scale,logp);
+    return from_log(gamma_log_density(x,shape,scale),logp);
+}
+static double rk_dchisq(double x,double df_,int logp) {
+    if(!(usual(x) && usual(df_))) return dchisq(x,df_,logp);
+    return from_log(gamma_log_density(x,df_/2,2),logp);
+}
+static double rk_dbeta(double x,double a,double b,int logp) {
+    if(!(x>1e-300 && x<1 && usual(a) && usual(b))) return dbeta(x,a,b,logp);
+    dd norm=lbeta_dd(a,b);
+    if(!isfinite(norm.hi)) return dbeta(x,a,b,logp);
+    dd l=add(times(a-1,ln_dd(dd_of(x))),times(b-1,log1p_dd(dd_of(-x))));
+    return from_log(sub(l,norm),logp);
+}
+static double rk_df(double x,double m,double n,int logp) {
+    if(!(usual(x) && usual(m) && usual(n))) return df(x,m,n,logp);
+    dd norm=lbeta_dd(m/2,n/2);
+    dd ratio=divide(dd_of(m),dd_of(n)), scaled=times(x,ratio);
+    if(!(isfinite(norm.hi) && scaled.hi<1e290)) return df(x,m,n,logp);
+    dd l=add(times(m/2,ln_dd(ratio)),times(m/2-1,ln_dd(dd_of(x))));
+    l=sub(l,times(m/2+n/2,log1p_dd(scaled)));
+    return from_log(sub(l,norm),logp);
+}
+
+/* ---- Quantiles -------------------------------------------------------- */
+
+/* Mathlib rounds or fuzzes a probability near 1, which loses digits. The same
+ * quantile, stated in the other tail, is refined from Mathlib's value by
+ * Newton's method on the logarithm of the tail. */
+typedef struct { int kind; double a,b; } Quantile;
+enum { Q_GAMMA, Q_BETA, Q_F };
+static double tail_of(const Quantile *q,double x,int lower) {
+    if(q->kind==Q_GAMMA) return pgamma(x,q->a,q->b,lower,1);
+    if(q->kind==Q_BETA) return pbeta(x,q->a,q->b,lower,1);
+    return pf(x,q->a,q->b,lower,1);
+}
+static double density_of(const Quantile *q,double x) {
+    if(q->kind==Q_GAMMA) return rk_dgamma(x,q->a,q->b,1);
+    if(q->kind==Q_BETA) return rk_dbeta(x,q->a,q->b,1);
+    return rk_df(x,q->a,q->b,1);
+}
+static double refine(const Quantile *q,double x,double p,int lower,int logp) {
+    double top=q->kind==Q_BETA ? 1 : INFINITY;
+    if(!(x>2.3e-308 && x<top && (logp ? p<0 && isfinite(p) : p>0 && p<1))) return x;
+    /* The smaller tail, whose logarithm is known to full precision. */
+    double target;
+    if(logp) {
+        if(p>-M_LN2) { target=log(-expm1(p)); lower=!lower; } else target=p;
+    } else if(p>0.5) { target=log1p(-p); lower=!lower; } else target=log(p);
+    double gap=tail_of(q,x,lower)-target;
+    for(int i=0;i<12 && isfinite(gap) && fabs(gap)>2e-16*fmax(1,fabs(target));i++) {
+        /* d log(tail) / d log(x), or / d log(1 - x) near a beta's upper end */
+        int upper_end=q->kind==Q_BETA && x>0.5;
+        double width=upper_end ? 1-x : x;
+        double slope=exp(density_of(q,x)+log(width)-(gap+target));
+        if(!(slope>0 && isfinite(slope))) break;
+        double step=-gap/slope*(lower ? 1 : -1)*(upper_end ? -1 : 1);
+        if(step>1) step=1; else if(step<-1) step=-1;
+        int better=0;
+        for(int half=0;half<6 && !better;half++,step/=2) {
+            double next=upper_end ? x-width*expm1(step) : x+width*expm1(step);
+            if(!(next>0 && next<top) || next==x) break;
+            double other=tail_of(q,next,lower)-target;
+            if(fabs(other)<fabs(gap)) { x=next; gap=other; better=1; }
+        }
+        if(!better) break;
+    }
+    return x;
+}
+static double rk_qgamma(double p,double shape,double scale,int lower,int logp) {
+    Quantile q={Q_GAMMA,shape,scale};
+    return refine(&q,qgamma(p,shape,scale,lower,logp),p,lower,logp);
+}
+static double rk_qchisq(double p,double df_,int lower,int logp) {
+    Quantile q={Q_GAMMA,df_/2,2};
+    return refine(&q,qchisq(p,df_,lower,logp),p,lower,logp);
+}
+static double rk_qbeta(double p,double a,double b,int lower,int logp) {
+    Quantile q={Q_BETA,a,b};
+    return refine(&q,qbeta(p,a,b,lower,logp),p,lower,logp);
+}

@@ -1,0 +1,31 @@
+# Author: Dr Suman Khanal
+# Densities with very large parameters and quantiles of probabilities close to
+# 1, against mpmath. The values are in extreme-reference.tsv. The error allowed
+# is relative; for a logarithm it is relative to the larger of 1 and the value.
+use v6.d;
+use Test;
+use Math::Rmath;
+
+my %bad;
+my %count;
+for $?FILE.IO.sibling('extreme-reference.tsv').lines.grep({ !.starts-with('#') }) -> $line {
+    my ($fn, $x, $named, $want, $tolerance) = $line.split("\t");
+    my %named = $named.split(';', :skip-empty).map({
+        my ($k, $v) = .split('=');
+        $k => $k eq 'lower_tail' | 'log_p' | 'log' ?? $v.Num.Int !! $v.Num
+    });
+    my $got = ::('Math::Rmath').WHO{"&$fn"}($x.Num, |%named).at(0);
+    my $w = $want.Num;
+    my $scale = (%named<log> || %named<log_p>) && $fn.starts-with('d' | 'p') ?? $w.abs max 1e0 !! $w.abs;
+    %count{$fn}++;
+    my $error = $got === NA || $got.isNaN ?? Inf !! $got == $w ?? 0e0 !! ($got - $w).abs / $scale;
+    %bad{$fn}.push($error => "{$fn}($x, $named): got {$got.Str}, expected $want") if $error > $tolerance.Num;
+}
+for %count.keys.sort -> $fn {
+    my @bad = |(%bad{$fn} // ());
+    ok !@bad, "$fn: {%count{$fn}} cases";
+    next unless @bad;
+    diag "{@bad.elems} failed; the worst:";
+    diag "{.value}  [error {.key.fmt('%.1e')}]" for @bad.sort(-*.key).head(3);
+}
+done-testing;

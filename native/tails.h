@@ -236,12 +236,17 @@ static double nbeta_logit_quantile(double p,double a,double b,double ncp,int low
 /* R computes qf as 1/qbeta(..) - 1, which cancels when the quantile is small
  * (qf(1e-10, 1, 1) gave 0). There the other beta variable is small and can be
  * used directly. */
-static double rk_qf(double p,double df1,double df2,int lower,int logp) {
+static double qf_first(double p,double df1,double df2,int lower,int logp) {
     if(df1>0 && df2>0 && df1<=4e5 && df2<=4e5 && (logp ? p<=0 : p>=0 && p<=1)) {
         double z=qbeta(p,df1/2,df2/2,lower,logp);
         if(z>=0 && z<=0.5) return z/(1-z)*(df2/df1);
     }
     return qf(p,df1,df2,lower,logp);
+}
+static double rk_qf(double p,double df1,double df2,int lower,int logp) {
+    Quantile q={Q_F,df1,df2};
+    double x=qf_first(p,df1,df2,lower,logp);
+    return df1>0 && df2>0 && df1<1e15 && df2<1e15 ? refine(&q,x,p,lower,logp) : x;
 }
 
 static double rk_pnbeta(double x,double a,double b,double ncp,int lower,int logp) {
