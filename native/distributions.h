@@ -129,3 +129,71 @@ static double rk_qbeta(double p,double a,double b,int lower,int logp) {
     Quantile q={Q_BETA,a,b};
     return refine(&q,qbeta(p,a,b,lower,logp),p,lower,logp);
 }
+
+/* ---- Hypergeometric --------------------------------------------------- */
+
+/* ln C(n, k) for whole numbers 0 <= k <= n. */
+static dd ln_choose(double n,double k) {
+    return sub(lgamma_pos(two_sum(n,1)),
+               add(lgamma_pos(two_sum(k,1)),lgamma_pos(two_sum(n-k,1))));
+}
+static int hyper_whole(double r,double b,double n) {
+    return count(r) && count(b) && count(n) && r+b<1e15 && n<=r+b;
+}
+static dd hyper_log_density(double x,double r,double b,double n) {
+    return sub(add(ln_choose(r,x),ln_choose(b,n-x)),ln_choose(r+b,n));
+}
+static double rk_dhyper(double x,double r,double b,double n,int logp) {
+    if(!(hyper_whole(r,b,n) && count(x) && x<=r && x<=n && n-x<=b)) return dhyper(x,r,b,n,logp);
+    return from_log(hyper_log_density(x,r,b,n),logp);
+}
+/* The tail on the far side of the mean, summed from its largest term. */
+static double rk_phyper(double x,double r,double b,double n,int lower,int logp) {
+    double at=floor(x+1e-7);
+    if(!(hyper_whole(r,b,n) && at>=fmax(0,n-b) && at<fmin(n,r))) return phyper(x,r,b,n,lower,logp);
+    /* Sum the side that holds less than about half, to avoid cancellation. */
+    int upward=at+0.5>=n*(r/(r+b));
+    double j=upward ? at+1 : at, term=1, sum=0, carry=0;
+    double first=j;
+    for(long count_=0;;count_++) {
+        if(count_>4000000) return phyper(x,r,b,n,lower,logp);
+        double y=term-carry, next=sum+y; carry=(next-sum)-y; sum=next;
+        double ratio=upward ? (r-j)/(j+1)*((n-j)/(b-n+j+1)) : j/(r-j+1)*((b-n+j)/(n-j+1));
+        term*=ratio;
+        if(!(term>sum*1e-18)) break;
+        j+=upward ? 1 : -1;
+    }
+    dd tail=add(hyper_log_density(first,r,b,n),ln_dd(dd_of(sum)));
+    if(lower!=upward) return from_log(tail,logp);
+    if(logp) return tail.hi>-M_LN2 ? log(-expm1(tail.hi)) : log1p(-exp(tail.hi));
+    return -expm1(tail.hi)-exp(tail.hi)*tail.lo;
+}
+
+/* ---- Rank statistics -------------------------------------------------- */
+
+/* Mathlib subtracts a fixed 10 eps from p, which swallows tiny probabilities;
+ * the tolerance here is relative. The distribution is found by bisection. */
+typedef struct { int two_samples; double m,n; } Rank;
+static double rank_cdf(const Rank *d,double q,int lower) {
+    return d->two_samples ? pwilcox(q,d->m,d->n,lower,0) : psignrank(q,d->n,lower,0);
+}
+static double rank_quantile(const Rank *d,double top,double p,int lower) {
+    double target=p*(lower ? 1-64*DBL_EPSILON : 1+64*DBL_EPSILON), low=-1, high=top;
+    while(high-low>1) {
+        double middle=floor(low+(high-low)/2), v=rank_cdf(d,middle,lower);
+        if(lower ? v>=target : v<=target) high=middle; else low=middle;
+    }
+    return high;
+}
+static double rk_qsignrank(double p,double n,int lower,int logp) {
+    double whole=nearbyint(n), v=logp ? exp(p) : p;
+    if(!(whole>=1 && whole<1000 && v>0 && v<1)) return qsignrank(p,n,lower,logp);
+    Rank d={0,0,whole};
+    return rank_quantile(&d,whole*(whole+1)/2,v,lower);
+}
+static double rk_qwilcox(double p,double m,double n,int lower,int logp) {
+    double a=nearbyint(m), b=nearbyint(n), v=logp ? exp(p) : p;
+    if(!(a>=1 && b>=1 && a*b<1e6 && v>0 && v<1)) return qwilcox(p,m,n,lower,logp);
+    Rank d={1,a,b};
+    return rank_quantile(&d,a*b,v,lower);
+}

@@ -51,8 +51,8 @@ static double rkm_dispatch(int op,const double *a,int lt,int lp) {
  case 45: return rk_pgeom(a[0],a[1],lt,lp);
  case 46: return qgeom(a[0],a[1],lt,lp);
  case 47: return rgeom(a[0]);
- case 48: return dhyper(a[0],a[1],a[2],a[3],lp);
- case 49: return phyper(a[0],a[1],a[2],a[3],lt,lp);
+ case 48: return rk_dhyper(a[0],a[1],a[2],a[3],lp);
+ case 49: return rk_phyper(a[0],a[1],a[2],a[3],lt,lp);
  case 50: return rk_qhyper(a[0],a[1],a[2],a[3],lt,lp);
  case 51: return rhyper(a[0],a[1],a[2]);
  case 52: return rk_dnbinom(a[0],a[1],a[2],lp);
@@ -73,11 +73,11 @@ static double rkm_dispatch(int op,const double *a,int lt,int lp) {
  case 67: return rlogis(a[0],a[1]);
  case 68: rkm_wilcox_prepare(a[1],a[2]); return dwilcox(a[0],a[1],a[2],lp);
  case 69: rkm_wilcox_prepare(a[1],a[2]); return pwilcox(a[0],a[1],a[2],lt,lp);
- case 70: rkm_wilcox_prepare(a[1],a[2]); return qwilcox(a[0],a[1],a[2],lt,lp);
+ case 70: rkm_wilcox_prepare(a[1],a[2]); return rk_qwilcox(a[0],a[1],a[2],lt,lp);
  case 71: return rwilcox(a[0],a[1]);
  case 72: return dsignrank(a[0],a[1],lp);
  case 73: return psignrank(a[0],a[1],lt,lp);
- case 74: return qsignrank(a[0],a[1],lt,lp);
+ case 74: return rk_qsignrank(a[0],a[1],lt,lp);
  case 75: return rsignrank(a[0]);
  case 76: return rk_dnchisq(a[0],a[1],a[2],lp);
  case 77: return rk_pnchisq(a[0],a[1],a[2],lt,lp);
