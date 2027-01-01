@@ -296,9 +296,62 @@ static double rk_trigamma(double x) {
     if(x>=1e15 && isfinite(x)) return (1+0.5/x)/x;
     return polygamma_covers(x) ? polygamma(1,x) : trigamma(x);
 }
+static double from_high_log(dd l) {
+    if(l.hi>709.78) return INFINITY;
+    return l.hi<-708 ? exp(l.hi)*(1+l.lo) : exp_dd(l).hi;
+}
+/* Derivatives above 100, which Mathlib does not compute: n! times the sum of
+ * (x + k)^-(n+1), taken relative to its largest term so that neither the
+ * factorial nor the powers overflow. */
+static double polygamma_high(double order,double x) {
+    dd sum={0,0}, top;
+    double p=order+1;
+    if(x<=0.5) {
+        /* So high a power leaves only the terms next to the nearest pole. */
+        double near=fmax(0,nearbyint(-x));
+        top=ln_dd(dd_of(fabs(x+near)));
+        for(double k=fmax(0,near-4);k<=near+4;k++) {
+            dd d=two_sum(x,k);
+            int negative=d.hi<0;
+            if(negative) d=neg(d);
+            dd term=exp_dd(mul(dd_of(-p),sub(ln_dd(d),top)));
+            sum=add(sum,negative && fmod(p,2)!=0 ? neg(term) : term);
+        }
+    } else {
+        double start=2*order+32, k=0;
+        top=ln_dd(dd_of(x));
+        dd z=dd_of(x), term={1,0};
+        while(z.hi<start && fabs(term.hi)>1e-34) {
+            term=exp_dd(mul(dd_of(-p),sub(ln_dd(z),top)));
+            sum=add(sum,term);
+            z=two_sum(x,++k);
+        }
+        if(fabs(term.hi)>1e-34) {
+            /* The rest of the sum, by the asymptotic series at z. */
+            static const double num[]={1,-1,1,-1,5,-691,7,-3617,43867,-174611};
+            static const double den[]={6,30,42,30,66,2730,6,510,798,330};
+            dd inverse=divide(dd_of(1),z), square=mul(inverse,inverse), power=mul(inverse,square);
+            dd rest=add(divide_by(z,order),dd_of(0.5)), c=scale2(dd_of(order+1),-1);
+            power=inverse;
+            for(int j=1;j<=10;j++) {
+                rest=add(rest,divide_by(mul(mul(c,power),dd_of(num[j-1])),den[j-1]));
+                c=divide_by(mul(c,dd_of((order+2*j)*(order+2*j+1))),(double)(2*j+1)*(2*j+2));
+                power=mul(power,square);
+            }
+            sum=add(sum,mul(rest,exp_dd(mul(dd_of(-p),sub(ln_dd(z),top)))));
+        }
+    }
+    if(sum.hi==0) return 0;
+    int sign=fmod(order,2)!=0 ? 1 : -1;
+    if(sum.hi<0) { sum=neg(sum); sign=-sign; }
+    dd l=add(lgamma_pos(dd_of(p)),sub(ln_dd(sum),mul(dd_of(p),top)));
+    return sign*from_high_log(l);
+}
 static double rk_psigamma(double x,double deriv) {
     if(isnan(x) || isnan(deriv)) return x+deriv;
     double n=nearbyint(deriv);
+    if(n>100 && n<=1e6 && isfinite(x) && !is_pole(x) && x<1e300 && x>-1e15 && fabs(x)>1e-300)
+        return polygamma_high(n,x);
     if(!(n>=0 && n<=100 && polygamma_covers(x))) return psigamma(x,deriv);
     return polygamma((int)n,x);
 }
