@@ -77,12 +77,12 @@ unchanged.
 `t/16-tails.rakutest` checks these against mpmath and exact integer arithmetic,
 and `t/17-limits.rakutest` checks boundaries and identities.
 
-R's own algorithms are still used for noncentral t with `df` below 0.01
-(cumulative probability and density) or above 1e7, or `ncp` beyond 1e4; for
-noncentral chi-squared, beta and F with `ncp` above 1e6; and for beta shapes
-above 1e6. Accuracy there has not been improved. In random comparisons, R's
-central `qbeta` was also only accurate to about 6 to 8 digits for some
-probabilities near 1e-300 with one shape of 1e5.
+Extreme noncentral parameters, where R's results can be entirely wrong (an
+upper tail of 0.999 for a true 0.023), are integrated in `native/noncentral.h`:
+noncentral t with `df` outside 0.01 to 1e7, `ncp` beyond 1e4 or |t| of 1e150 or
+more; noncentral chi-squared with `ncp` above 2e5 or `df` above 1e7; and
+noncentral beta and F with `ncp` above 2e5. Mathlib's `stirlerr`, `dgamma`,
+`pgamma` and `pnorm` are used inside these integrals.
 
 Special functions are computed in `native/special.h` where R loses accuracy.
 `t/18-special.rakutest` requires a relative error of 1e-14 (1e-13 for Bessel
@@ -98,15 +98,19 @@ far tails and probabilities close to 1. The allowed relative error is mostly
 
 Known limits:
 
-* Noncentral t, chi-squared, beta and F outside the ranges given above still use
-  R's algorithms.
-* `ptukey` and `qtukey` use R's algorithms for `df` below 2 (NaN), more than
-  1000 means or 1e6 ranges.
-* `choose` and `lchoose` with `k` above 1000 and `n` or `k` of 1e15 or more, and
-  Bessel functions of order 2 million or more, unless x is tiny or far larger
-  than the order squared.
-* `pgamma` with shapes above about 1e6, and `qlnorm` with a very large `sdlog`,
-  can be off by about 1e-12.
+* `ncp` or `df` of 1e15 or more goes to R.
+* Noncentral beta and F with a shape above 1e6 and `ncp` up to 2e5 go to R beyond
+  100 standard deviations from the mean, where probabilities underflow and R's
+  logarithms are not reliable.
+* `ptukey` and `qtukey` return NaN for `df` below 2, as R does, and use R's
+  algorithms for more than 1e6 means or ranges.
+* `besselY` returns NaN above order 1e7, as R does. Bessel functions of order
+  1e7 or more have not been checked beyond a few J values.
+* `choose` and `lchoose` with `k` above 1000 and `n` or `k` of 1e15 or more use
+  R's algorithm; sampled values were accurate.
+* `pgamma` and `qlnorm` use R's algorithm; sampled values with huge parameters
+  were accurate to 1e-11 or better.
+* Quantiles of absurd log probabilities (such as -1e6) can take several seconds.
 * As in R, `choose` treats `n` within 1e-9 of an integer as that integer.
 * Every check is on a sample of arguments. It is not a proof for all of them.
 

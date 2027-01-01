@@ -37,12 +37,17 @@ Unreleased
       upper tail near 0.5; qt near 0.5; dgeom and pgeom in the far tail.
     - psigamma() now works for deriv above 100 (up to 1e6), where it was NaN.
 
+    - Noncentral t, chi-squared, beta and F with extreme parameters could be
+      entirely wrong, as in R: pchisq() gave 0.999 for an upper tail of 0.023.
+    - ptukey and qtukey with more than 1000 means were off by 1% or more.
+    - besselY lost a few digits at orders between 2e6 and 1e7.
+
     ptukey now takes a few milliseconds and qtukey up to about 0.25 s.
 
     ** is about twice as fast: about 23 ns per power instead of 50 ns.
 
     The corrections are in native/special.h, distributions.h, closed.h,
-    tukey.h and tails.h, in double-double arithmetic where needed. R's sources
+    tukey.h, noncentral.h and tails.h, in double-double arithmetic where needed. R's sources
     are unchanged.
 
     Tests
@@ -51,6 +56,9 @@ Unreleased
       (special-edge-reference.tsv).
     - 19-extreme (new): distributions at extreme arguments and parameters
       (extreme-reference.tsv).
+    - 20-noncentral-edges (new): noncentral functions at infinities, signed
+      zeros, extreme doubles, NaN and invalid input.
+    - AGENTS.md (new) states the rules and expectations for coding agents.
     - Where R is wrong, expected values in reference.tsv, edge-reference.tsv and
       09-r-4.6.2-conformance are now mpmath values.
 

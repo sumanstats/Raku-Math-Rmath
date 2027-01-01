@@ -521,7 +521,7 @@ static double bessel_j_large(double x,double nu) {
 /* x from 1000 upwards, where Mathlib loses digits or gives up. Beyond 1e12
  * the asymptotic expansion covers all these orders. */
 static int recurrence_covers(double x,double nu) {
-    return x>=1000 && x<1e12 && fabs(nu)<2e6;
+    return x>=1000 && x<1e12 && fabs(nu)<1e7;
 }
 static double rk_besselJ(double x,double nu) {
     if(bessel_tiny_covers(x,nu)) return bessel_tiny(x,nu,-1);
@@ -541,7 +541,7 @@ static double rk_besselJ(double x,double nu) {
 }
 static double rk_besselY(double x,double nu) {
     if(hankel_covers(x,nu)) { double j,y; hankel(x,nu,&j,&y); return y; }
-    if(nu>=0 && (recurrence_covers(x,nu) || (nu>=100 && nu<2e6 && x>=2 && x<1000)))
+    if(nu>=0 && (recurrence_covers(x,nu) || (nu>=100 && nu<1e7 && x>=2 && x<1000)))
         return bessel_y_up(x,nu);
     if(nu<0 && recurrence_covers(x,nu)) {
         /* Y_-v = sin(v pi) J_v + cos(v pi) Y_v */
