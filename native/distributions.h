@@ -72,6 +72,75 @@ static double rk_df(double x,double m,double n,int logp) {
     return from_log(sub(l,norm),logp);
 }
 
+/* ---- Beta tails ------------------------------------------------------- */
+
+/* ln of a far tail of the beta distribution, by its continued fraction.
+ * Mathlib's logarithmic form can be badly wrong there, or -Inf. */
+static int log_beta_tail(double x,double a,double b,int lower,double *result) {
+    if(!(x>1e-300 && x<1 && usual(a) && usual(b))) return 0;
+    double mean=a/(a+b), sd=sqrt(mean*(b/(a+b))/(a+b+1));
+    if(!(lower ? x<mean-5*sd : x>mean+5*sd)) return 0;
+    double p=lower ? a : b, q=lower ? b : a, y=lower ? x : 1-x;
+    if(!(y<(p+1)/(p+q+2))) return 0;
+    dd norm=lbeta_dd(a,b);
+    if(!isfinite(norm.hi)) return 0;
+    /* Lentz's method. */
+    double c=1, d=1-(p+q)*y/(p+1), h;
+    if(d==0) d=1e-300;
+    d=1/d; h=d;
+    int done=0;
+    for(int m=1;m<200000 && !done;m++) {
+        double even=m*(q-m)*y/((p+2*m-1)*(p+2*m));
+        double odd=-(p+m)*(p+q+m)*y/((p+2*m)*(p+2*m+1));
+        for(int i=0;i<2;i++) {
+            double term=i ? odd : even;
+            d=1+term*d; if(d==0) d=1e-300; d=1/d;
+            c=1+term/c; if(c==0) c=1e-300;
+            h*=d*c;
+        }
+        done=fabs(d*c-1)<2e-16;
+    }
+    if(!(done && h>0)) return 0;
+    dd l=add(times(a,ln_dd(dd_of(x))),times(b,log1p_dd(dd_of(-x))));
+    l=sub(l,add(norm,ln_dd(dd_of(p))));
+    *result=add(l,ln_dd(dd_of(h))).hi;
+    return 1;
+}
+static double rk_pbeta(double x,double a,double b,int lower,int logp) {
+    double r;
+    if(logp && log_beta_tail(x,a,b,lower,&r)) return r;
+    return pbeta(x,a,b,lower,logp);
+}
+
+/* The functions that Mathlib builds on pbeta, for the same far tails. */
+static double rk_pbinom(double x,double n,double p,int lower,int logp) {
+    double k=floor(x+1e-7), r;
+    if(logp && count(n) && count(k) && k<n && p>0 && p<1 &&
+       log_beta_tail(p,k+1,n-k,!lower,&r)) return r;
+    return pbinom(x,n,p,lower,logp);
+}
+static double rk_pnbinom(double x,double size,double prob,int lower,int logp) {
+    double k=floor(x+1e-7), r;
+    if(logp && count(k) && prob>0 && prob<1 && log_beta_tail(prob,size,k+1,lower,&r)) return r;
+    return pnbinom(x,size,prob,lower,logp);
+}
+static double rk_pnbinom_mu(double x,double size,double mu,int lower,int logp) {
+    double k=floor(x+1e-7), r;
+    if(logp && count(k) && usual(size) && usual(mu) &&
+       log_beta_tail(size/(size+mu),size,k+1,lower,&r)) return r;
+    return pnbinom_mu(x,size,mu,lower,logp);
+}
+static double rk_pf(double x,double m,double n,int lower,int logp) {
+    double r;
+    if(logp && usual(x) && usual(m) && usual(n)) {
+        double scaled=x*(m/n);
+        /* I_z(m/2, n/2) with z = s / (1 + s), or its complement in 1 - z. */
+        if(log_beta_tail(scaled/(1+scaled),m/2,n/2,lower,&r)) return r;
+        if(log_beta_tail(1/(1+scaled),n/2,m/2,!lower,&r)) return r;
+    }
+    return pf(x,m,n,lower,logp);
+}
+
 /* ---- Quantiles -------------------------------------------------------- */
 
 /* Mathlib rounds or fuzzes a probability near 1, which loses digits. The same
@@ -81,8 +150,8 @@ typedef struct { int kind; double a,b; } Quantile;
 enum { Q_GAMMA, Q_BETA, Q_F };
 static double tail_of(const Quantile *q,double x,int lower) {
     if(q->kind==Q_GAMMA) return pgamma(x,q->a,q->b,lower,1);
-    if(q->kind==Q_BETA) return pbeta(x,q->a,q->b,lower,1);
-    return pf(x,q->a,q->b,lower,1);
+    if(q->kind==Q_BETA) return rk_pbeta(x,q->a,q->b,lower,1);
+    return rk_pf(x,q->a,q->b,lower,1);
 }
 static double density_of(const Quantile *q,double x) {
     if(q->kind==Q_GAMMA) return rk_dgamma(x,q->a,q->b,1);
@@ -98,7 +167,7 @@ static double refine(const Quantile *q,double x,double p,int lower,int logp) {
         if(p>-M_LN2) { target=log(-expm1(p)); lower=!lower; } else target=p;
     } else if(p>0.5) { target=log1p(-p); lower=!lower; } else target=log(p);
     double gap=tail_of(q,x,lower)-target;
-    for(int i=0;i<12 && isfinite(gap) && fabs(gap)>2e-16*fmax(1,fabs(target));i++) {
+    for(int i=0;i<100 && isfinite(gap) && fabs(gap)>2e-16*fmax(1,fabs(target));i++) {
         /* d log(tail) / d log(x), or / d log(1 - x) near a beta's upper end */
         int upper_end=q->kind==Q_BETA && x>0.5;
         double width=upper_end ? 1-x : x;

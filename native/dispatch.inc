@@ -16,7 +16,7 @@ static double rkm_dispatch(int op,const double *a,int lt,int lp) {
  case 10: return rk_qgamma(a[0],a[1],a[2],lt,lp);
  case 11: return rgamma(a[0],a[1]);
  case 12: return rk_dbeta(a[0],a[1],a[2],lp);
- case 13: return pbeta(a[0],a[1],a[2],lt,lp);
+ case 13: return rk_pbeta(a[0],a[1],a[2],lt,lp);
  case 14: return rk_qbeta(a[0],a[1],a[2],lt,lp);
  case 15: return rbeta(a[0],a[1]);
  case 16: return rk_dlnorm(a[0],a[1],a[2],lp);
@@ -28,7 +28,7 @@ static double rkm_dispatch(int op,const double *a,int lt,int lp) {
  case 22: return rk_qchisq(a[0],a[1],lt,lp);
  case 23: return rchisq(a[0]);
  case 24: return rk_df(a[0],a[1],a[2],lp);
- case 25: return pf(a[0],a[1],a[2],lt,lp);
+ case 25: return rk_pf(a[0],a[1],a[2],lt,lp);
  case 26: return rk_qf(a[0],a[1],a[2],lt,lp);
  case 27: return rf(a[0],a[1]);
  case 28: return dt(a[0],a[1],lp);
@@ -36,7 +36,7 @@ static double rkm_dispatch(int op,const double *a,int lt,int lp) {
  case 30: return rk_qt(a[0],a[1],lt,lp);
  case 31: return rt(a[0]);
  case 32: return rk_dbinom(a[0],a[1],a[2],lp);
- case 33: return pbinom(a[0],a[1],a[2],lt,lp);
+ case 33: return rk_pbinom(a[0],a[1],a[2],lt,lp);
  case 34: return qbinom(a[0],a[1],a[2],lt,lp);
  case 35: return rbinom(a[0],a[1]);
  case 36: return rk_dcauchy(a[0],a[1],a[2],lp);
@@ -56,7 +56,7 @@ static double rkm_dispatch(int op,const double *a,int lt,int lp) {
  case 50: return rk_qhyper(a[0],a[1],a[2],a[3],lt,lp);
  case 51: return rhyper(a[0],a[1],a[2]);
  case 52: return rk_dnbinom(a[0],a[1],a[2],lp);
- case 53: return pnbinom(a[0],a[1],a[2],lt,lp);
+ case 53: return rk_pnbinom(a[0],a[1],a[2],lt,lp);
  case 54: return rk_qnbinom(a[0],a[1],a[2],lt,lp);
  case 55: return rnbinom(a[0],a[1]);
  case 56: return rk_dpois(a[0],a[1],lp);
@@ -93,7 +93,7 @@ static double rkm_dispatch(int op,const double *a,int lt,int lp) {
  case 87: return rk_pnt(a[0],a[1],a[2],lt,lp);
  case 88: return rk_qnt(a[0],a[1],a[2],lt,lp);
  case 89: return rk_dnbinom_mu(a[0],a[1],a[2],lp);
- case 90: return pnbinom_mu(a[0],a[1],a[2],lt,lp);
+ case 90: return rk_pnbinom_mu(a[0],a[1],a[2],lt,lp);
  case 91: return rk_qnbinom_mu(a[0],a[1],a[2],lt,lp);
  case 92: return rnbinom_mu(a[0],a[1]);
  case 93: return rk_ptukey(a[0],a[1],a[2],a[3],lt,lp);
