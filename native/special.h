@@ -292,9 +292,9 @@ static double polygamma_high(double order,double x) {
     double p=order+1;
     if(x<=0.5) {
         /* So high a power leaves only the terms next to the nearest pole. */
-        double near=fmax(0,nearbyint(-x));
-        top=ln_dd(dd_of(fabs(x+near)));
-        for(double k=fmax(0,near-4);k<=near+4;k++) {
+        double nearest_pole=fmax(0,nearbyint(-x));
+        top=ln_dd(dd_of(fabs(x+nearest_pole)));
+        for(double k=fmax(0,nearest_pole-4);k<=nearest_pole+4;k++) {
             dd d=two_sum(x,k);
             int negative=d.hi<0;
             if(negative) d=neg(d);

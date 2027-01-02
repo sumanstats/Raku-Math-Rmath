@@ -620,8 +620,8 @@ static int is_positive(double v) { return v>0 && isfinite(v); }
 static double rk_qbinom(double p,double n,double prob,int lower,int logp) {
     /* So far out Mathlib's search takes seconds, and the check below does not
      * need it: it starts at the mean. */
-    int far=logp && p<-1e4 && isfinite(p) && is_positive(n) && n<0x1p50 && is_inner(prob);
-    double r=far ? nearbyint(nearbyint(n)*prob) : qbinom(p,n,prob,lower,logp);
+    int extreme=logp && p<-1e4 && isfinite(p) && is_positive(n) && n<0x1p50 && is_inner(prob);
+    double r=extreme ? nearbyint(nearbyint(n)*prob) : qbinom(p,n,prob,lower,logp);
     if(!(is_positive(n) && is_inner(prob))) return r;
     Discrete d={D_BINOM,nearbyint(n),prob,0};
     return checked_quantile(&d,r,0,d.a,p,lower,logp);
