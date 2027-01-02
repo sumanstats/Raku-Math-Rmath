@@ -447,22 +447,29 @@ static double debye_sum(double t,double nu,int sign) {
     }
     return sum;
 }
-enum { DEBYE_I, DEBYE_K, DEBYE_J };
-/* I_nu(x), K_nu(x), or J_nu(x) for x < nu; with shift = -x or x added to the
+enum { DEBYE_I, DEBYE_K, DEBYE_J, DEBYE_Y };
+/* I_nu(x), K_nu(x), or J_nu(x) and Y_nu(x) for x < nu; with shift = -x or x added to the
  * exponent for the scaled forms. */
 static double debye(int kind,double x,double nu,double shift) {
     dd z=divide(dd_of(x),dd_of(nu)), square=mul(z,z);
-    dd s=sqrt_dd(kind==DEBYE_J ? sub(dd_of(1),square) : add(dd_of(1),square));
+    int below=kind==DEBYE_J || kind==DEBYE_Y;
+    dd s=sqrt_dd(below ? sub(dd_of(1),square) : add(dd_of(1),square));
     dd eta=add(s,ln_dd(divide(z,add(dd_of(1),s))));
-    dd l=mul(dd_of(kind==DEBYE_K ? -nu : nu),eta);
-    double sum=debye_sum(1/s.hi,nu,kind==DEBYE_K ? -1 : 1);
-    double factor=kind==DEBYE_K ? sqrt(M_PI/(2*nu*s.hi)) : 1/sqrt(2*M_PI*nu*s.hi);
+    int growing=kind==DEBYE_K || kind==DEBYE_Y;
+    dd l=mul(dd_of(growing ? -nu : nu),eta);
+    double sum=debye_sum(1/s.hi,nu,growing ? -1 : 1);
+    double factor=kind==DEBYE_K ? sqrt(M_PI/(2*nu*s.hi)) :
+                  kind==DEBYE_Y ? sqrt(2/(M_PI*nu*s.hi)) : 1/sqrt(2*M_PI*nu*s.hi);
     l=add(add(l,dd_of(shift)),ln_dd(dd_of(factor*sum)));
-    return exp_dd(l).hi;
+    return (kind==DEBYE_Y ? -1 : 1)*exp_dd(l).hi;
 }
+/* Orders beyond the expansions, with x far below them: J and I are 0, Y and K
+ * infinite to any precision. */
+static int order_overwhelms(double x,double nu) { return nu>=1e17 && isfinite(nu) && x>0 && x<nu/2; }
 static int debye_covers(double x,double nu) {
-    return nu>=100 && nu<1e7 && x>1e-290 && x<1e15;
+    return nu>=100 && nu<1e17 && x>1e-290 && x<(nu<1e7 ? 1e15 : 1e17);
 }
+#include "large-order.h"
 
 /* J and Y of large order by the recurrence in the order,
  * C_(k+1) = 2 k C_k / x - C_(k-1), carried in double-double from the orders
@@ -523,9 +530,21 @@ static double bessel_j_large(double x,double nu) {
 static int recurrence_covers(double x,double nu) {
     return x>=1000 && x<1e12 && fabs(nu)<1e7;
 }
+/* J and Y of negative large order by reflection. */
+static double large_reflected(double x,double nu,int second) {
+    double j,y, c=rk_cospi(nu), s=rk_sinpi(-nu), r=0;
+    large_order(x,-nu,&j,&y);
+    if(c!=0) r+=c*(second ? y : j);
+    if(s!=0) r+=second ? s*j : -s*y;
+    return r;
+}
 static double rk_besselJ(double x,double nu) {
+    if(x==INFINITY && fabs(nu)>=1e7 && isfinite(nu)) return 0;
+    if(order_overwhelms(x,nu)) return 0;
     if(bessel_tiny_covers(x,nu)) return bessel_tiny(x,nu,-1);
     if(hankel_covers(x,nu)) { double j,y; hankel(x,nu,&j,&y); return j; }
+    if(large_order_covers(x,nu)) { double j,y; large_order(x,nu,&j,&y); return j; }
+    if(large_order_covers(x,-nu)) return large_reflected(x,nu,0);
     if(debye_covers(x,nu) && x<0.5*nu) return debye(DEBYE_J,x,nu,0);
     if(recurrence_covers(x,nu)) {
         if(nu>=0) return bessel_j_large(x,nu);
@@ -540,7 +559,11 @@ static double rk_besselJ(double x,double nu) {
     return r;
 }
 static double rk_besselY(double x,double nu) {
+    if(x==INFINITY && fabs(nu)>=1e7 && isfinite(nu)) return 0;
+    if(order_overwhelms(x,nu)) return -INFINITY;
     if(hankel_covers(x,nu)) { double j,y; hankel(x,nu,&j,&y); return y; }
+    if(large_order_covers(x,nu)) { double j,y; large_order(x,nu,&j,&y); return y; }
+    if(large_order_covers(x,-nu)) return large_reflected(x,nu,1);
     if(nu>=0 && (recurrence_covers(x,nu) || (nu>=100 && nu<1e7 && x>=2 && x<1000)))
         return bessel_y_up(x,nu);
     if(nu<0 && recurrence_covers(x,nu)) {
@@ -580,6 +603,7 @@ static double bessel_i_series(double x,double nu,int scaled) {
     return exp_dd(l).hi;
 }
 static double rk_besselI(double x,double nu,double expo) {
+    if(order_overwhelms(x,nu) && (expo==1 || expo==2)) return 0;
     /* I_-n = I_n for integers. Otherwise they differ by a multiple of K_n,
      * which is negligible while nu^2 < x. */
     double order=nu<0 && (nu==floor(nu) || nu*nu<x || (x>=40 && x>=-nu)) ? -nu : nu;
@@ -603,6 +627,7 @@ static double rk_besselI(double x,double nu,double expo) {
     return r;
 }
 static double rk_besselK(double x,double nu,double expo) {
+    if(order_overwhelms(x,fabs(nu)) && (expo==1 || expo==2)) return INFINITY;
     if(debye_covers(x,fabs(nu)) && (expo==1 || expo==2))
         return debye(DEBYE_K,x,fabs(nu),expo==2 ? x : 0);
     return bessel_k(x,nu,expo);

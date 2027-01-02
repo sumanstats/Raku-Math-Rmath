@@ -1,0 +1,37 @@
+# Author: Dr Suman Khanal
+# Arguments beyond the range of R's algorithms, where R returns NaN, hangs,
+# fails to converge or takes many seconds: Bessel functions of order above 1e7,
+# ptukey and qtukey with df below 2 or very many groups, noncentrality or df of
+# 1e15 and more, and quantiles of extreme log probabilities. The values in
+# beyond-reference.tsv were computed with mpmath. Each call must also be quick.
+use v6.d;
+use Test;
+use Math::Rmath;
+
+my %bad;
+my %count;
+for $?FILE.IO.sibling('beyond-reference.tsv').lines.grep({ !.starts-with('#') }) -> $line {
+    my ($fn, $x, $named, $want, $tolerance) = $line.split("\t");
+    my %named = $named.split(';', :skip-empty).map({
+        my ($k, $v) = .split('=');
+        $k => $k eq 'lower_tail' | 'log_p' | 'log' | 'expon_scaled' ?? $v.Num.Int !! $v.Num
+    });
+    my $start = DateTime.now.Instant;
+    my $got = ::('Math::Rmath').WHO{"&$fn"}($x.Num, |%named).at(0);
+    my $seconds = DateTime.now.Instant - $start;
+    my $w = $want.Num;
+    %count{$fn}++;
+    # A zero or an infinity must be exact.
+    my $error = $got === NA || $got.isNaN ?? Inf !! $got == $w ?? 0e0
+        !! $w == 0 || $w.abs == Inf ?? Inf !! ($got - $w).abs / $w.abs;
+    %bad{$fn}.push("{$fn}($x, $named): got {$got.Str}, expected $want") if $error > $tolerance.Num;
+    %bad{$fn}.push("{$fn}($x, $named): took {$seconds.fmt('%.1f')} s") if $seconds > 2;
+}
+for %count.keys.sort -> $fn {
+    my @bad = |(%bad{$fn} // ());
+    ok !@bad, "$fn: {%count{$fn}} cases";
+    next unless @bad;
+    diag "{@bad.elems} failed:";
+    diag $_ for @bad.head(3);
+}
+done-testing;

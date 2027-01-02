@@ -23,7 +23,7 @@ static double normal_mass(double z,double w) {
 /* The range of k standard normals: P(range > w) if upper, else P(range <= w). */
 static double range_tail(double w,double k,int upper) {
     /* The integrand is about 1 / sqrt(2 ln k) wide. */
-    double mode=sqrt(2*log(k)), h=fmin(0.125,0.5/sqrt(fmin(k,1000))), from, to, sum=0;
+    double mode=sqrt(2*log(k)), h=fmin(0.125,0.5/sqrt(fmin(k,upper ? 1000 : 2e4))), from, to, sum=0;
     if(upper) { from=fmin(w/2,0)-9; to=fmax(w/2,mode)+10; }
     else { from=-10; to=fmin(w,2*mode+10)+10; }
     for(double i=floor(from/h);i<=to/h;i++) {
@@ -52,7 +52,8 @@ static double ranges_tail(double w,double k,double groups,int upper) {
         if(one>0.5) one=1-range_tail(w,k,0);
         return groups==1 ? one : -expm1(groups*log1p(-one));
     }
-    double one=w>80 ? 1 : range_tail(w,k,0);
+    if(w>80) return 1;
+    double one=range_tail(w,k,0);
     if(one>0.5) return exp(groups*log1p(-range_tail(w,k,1)));
     return groups==1 ? one : pow(one,groups);
 }
@@ -64,9 +65,94 @@ static double range_integrand(const Range *r,double t) {
     double tail=ranges_tail(r->q*exp(t),r->k,r->groups,r->upper);
     return tail>0 ? density+log(tail) : -INFINITY;
 }
+/* Below two degrees of freedom the density of s has a long tail towards zero.
+ * With x = ln(q s) the range probability T(x) no longer depends on q or df, so
+ * it is kept at fixed quadrature points and reused. Calls are serialized by the
+ * library's lock. */
+#define RANGE_NODES 2720
+typedef struct { double k,groups,width; int panels; double value[2][RANGE_NODES]; } RangeTable;
+static RangeTable table;
+static double range_log(double x,int upper) {
+    double tail=ranges_tail(exp(x),table.k,table.groups,upper);
+    return tail>0 ? log(tail) : -INFINITY;
+}
+typedef struct { double logq,df,constant,start,at_start,power; } Sparse;
+static double sparse_density(double u,const Sparse *r) {
+    return r->constant-r->df/2*expm1_minus(2*u);
+}
+/* Below the table T is 1 (upper) or falls as a power of q s (lower). */
+static double sparse_left(double u,const void *context) {
+    const Sparse *r=context;
+    return sparse_density(u,r)+r->at_start+r->power*(u+r->logq-r->start);
+}
+static double log_sum(double a,double b) {
+    double top=fmax(a,b);
+    return top>-INFINITY ? top+log(exp(a-top)+exp(b-top)) : top;
+}
+static double log_sparse(double logq,double groups,double k,double df,int upper) {
+    static const double node[]={0.0950125098376374,0.2816035507792589,0.4580167776572274,
+        0.6178762444026438,0.7554044083550030,0.8656312023878318,0.9445750230732326,0.9894009349916499};
+    static const double weight[]={0.1894506104550685,0.1826034150449236,0.1691565193950025,
+        0.1495959888165767,0.1246289712555339,0.0951585116824928,0.0622535239386479,0.0271524594117541};
+    /* The table ends where the range is certainly below w = 80. */
+    double end=log(80.0);
+    if(table.k!=k || table.groups!=groups) {
+        table.k=k; table.groups=groups;
+        table.width=k*groups>1e4 ? 0.25 : 0.5;
+        table.panels=(int)ceil(42.4/table.width);
+        for(int side=0;side<2;side++)
+            for(int i=0;i<RANGE_NODES;i++) table.value[side][i]=NAN;
+    }
+    double width=table.width, start=end-table.panels*width;
+    Sparse r={logq,df,log_gamma_norm(df/2)+M_LN2,start,0,0};
+    double term[RANGE_NODES], top=-INFINITY;
+    for(int i=0;i<table.panels*16;i++) {
+        int half=i%16, at=half<8 ? half : half-8;
+        double x=start+(i/16+0.5)*width+(half<8 ? -1 : 1)*node[at]*width/2;
+        double density=sparse_density(x-logq,&r);
+        term[i]=-INFINITY;
+        if(density>-1e300) {
+            double *kept=&table.value[upper][i];
+            if(isnan(*kept)) *kept=range_log(x,upper);
+            term[i]=density+*kept+log(weight[at]*width/2);
+        }
+        top=fmax(top,term[i]);
+    }
+    double result=-INFINITY;
+    if(top>-INFINITY) {
+        double sum=0;
+        for(int i=0;i<table.panels*16;i++) sum+=exp(term[i]-top);
+        result=top+log(sum);
+    }
+    double u=start-logq;
+    if(upper) {
+        double below=2*u>-600 ? pgamma(df/2*exp(2*u),df/2,1,1,1)
+                              : df/2*(log(df/2)+2*u)-lgamma1p(df/2);
+        result=log_sum(result,below);
+    } else {
+        /* Above the table T is 1. */
+        double high=end-logq;
+        if(2*high<600) result=log_sum(result,pgamma(df/2*exp(2*high),df/2,1,0,1));
+        r.at_start=range_log(start,0);
+        r.power=(k-1)*groups;
+        if(!(r.at_start>-INFINITY))     /* T underflows: use its leading term */
+            r.at_start=r.power*(start+log(0.3989422804014327))+groups*log(k);
+        static const double back[]={0,0.5,1,2,4,8,16,32,64};
+        static const double bulk[]={-8,-4,-2,-1,0,0.5,1,2,3,4,6,8};
+        double point[MAX_POINTS]; int n=0;
+        double from=u-800/(df+r.power);
+        for(int i=0;i<9;i++) point[n++]=fmax(from,u-back[i]);
+        for(int i=0;i<12;i++) point[n++]=fmin(u,fmax(from,bulk[i]));
+        point[n++]=from;
+        result=log_sum(result,log_integral(sparse_left,&r,point,n));
+    }
+    return fmin(result,0);
+}
 /* ln P(Q > q) if upper, else ln P(Q <= q). */
 static double log_studentized(double q,double groups,double k,double df,int upper) {
-    if(isinf(df)) return log(ranges_tail(q,k,groups,upper));
+    if(isinf(q)) return upper ? -INFINITY : 0;
+    if(df>=1e20) return log(ranges_tail(q,k,groups,upper));
+    if(df<2) return log_sparse(log(q),groups,k,df,upper);
     Range r={q,k,groups,df,0,upper};
     r.constant=0.5*log(df/(4*M_PI))-stirlerr(df/2)+M_LN2;
     /* Find the peak by scanning, then refine it by golden section. */
@@ -115,7 +201,7 @@ static double log_studentized(double q,double groups,double k,double df,int uppe
     return top+log(previous);
 }
 static int tukey_covers(double groups,double k,double df) {
-    return groups>=1 && groups<1e6 && k>=2 && k<=1e6 && df>=2;
+    return groups>=1 && groups<1e300 && k>=2 && k<=1e15 && df>0;
 }
 static double rk_ptukey(double q,double groups,double k,double df,int lower,int logp) {
     if(!(tukey_covers(groups,k,df) && q>0 && isfinite(q))) return ptukey(q,groups,k,df,lower,logp);

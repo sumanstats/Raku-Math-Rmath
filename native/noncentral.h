@@ -89,6 +89,12 @@ static const double spread[]={0,1,2,3,4,6,8,11,15,20,28,40};
 /* Above this noncentrality these integrals are used; they are accurate there,
  * and far faster than the Poisson mixtures. */
 #define NCP_INTEGRAL 2e5
+/* Beyond this a noncentral chi-squared is narrower than the spacing of the
+ * doubles around its mean, df + ncp. */
+#define NCP_MAX 1e150
+static int chi_point(double df,double ncp) {
+    return ncp>0 && df>=0 && isfinite(ncp) && isfinite(df) && (ncp>=NCP_MAX || df>=NCP_MAX);
+}
 
 /* ---- Noncentral chi-squared ------------------------------------------ */
 
@@ -98,18 +104,37 @@ typedef struct { double df,ncp; } Chi;
 static double chi_root(double x,double df,double ncp) { return hypot(df/2-1,sqrt(ncp)*sqrt(x)); }
 static dd chi_log_density(dd x,const Chi *c) {
     dd nu=two_sum(c->df/2,-1), product=mul(dd_of(c->ncp),x);
+    /* For df far beyond everything else the distribution is normal to double
+     * precision, with the skewness removed. */
+    if(c->df>=1e20 && c->df>c->ncp) {
+        double variance=2*(c->df+2*c->ncp);
+        double z=sub(x,two_sum(c->df,c->ncp)).hi/sqrt(variance);
+        double skew=8*(c->df+3*c->ncp)/(variance*sqrt(variance));
+        return dd_of(-0.5*z*z+skew/6*z*(z*z-3)-0.5*log(2*M_PI*variance));
+    }
     dd r=sqrt_dd(add(mul(nu,nu),product));
     double t=nu.hi/r.hi, t2=t*t;
     double series=(3-5*t2)/(24*r.hi)+(81-462*t2+385*t2*t2)/(1152*r.hi*r.hi);
-    /* nu ln(x / (nu + r)), and r - (x + ncp) / 2. */
-    dd sum=add(nu,r);
-    dd power=mul(nu,log1p_dd(divide(sub(x,sum),sum)));
-    dd l=add(sub(r,scale2(add(x,dd_of(c->ncp)),-1)),power);
+    dd sum=add(nu,r), ratio, main;
+    if(nu.hi*nu.hi<product.hi) {
+        /* ncp x dominates: write r - (x + ncp) / 2 and x - (nu + r) so that no
+         * large terms cancel, whatever the size of x and ncp. */
+        dd gap=sub(x,dd_of(c->ncp));
+        dd roots=add(sqrt_dd(x),sqrt_dd(dd_of(c->ncp)));
+        dd difference=divide(gap,roots);
+        main=sub(divide(mul(nu,nu),add(r,sqrt_dd(product))),
+                 scale2(mul(difference,difference),-1));
+        dd above=divide(sub(mul(x,gap),mul(nu,nu)),add(x,r));     /* x - r */
+        ratio=divide(sub(above,nu),sum);
+    } else {
+        main=sub(r,scale2(add(x,dd_of(c->ncp)),-1));
+        ratio=divide(sub(x,sum),sum);
+    }
+    dd l=add(main,mul(nu,log1p_dd(ratio)));                /* nu ln(x / (nu + r)) */
     return add(l,dd_of(log1p(series)-M_LN2-0.5*log(2*M_PI*r.hi)));
 }
 static int chi_huge(double x,double df,double ncp) {
-    return (ncp>NCP_INTEGRAL || df>1e7) && ncp<1e15 && df<1e15 && x>0 && isfinite(x) &&
-           chi_root(x,df,ncp)>=1e5;
+    return ncp>0 && ncp<NCP_MAX && df>=0 && df<NCP_MAX && x>0 && x<1e300 && chi_root(x,df,ncp)>=1e5;
 }
 typedef struct { Chi chi; double x,side; dd base; } ChiTail;
 static double chi_tail_term(double t,const void *context) {
@@ -126,7 +151,7 @@ static double chi_huge_tail(double x,double df,double ncp,int *below) {
     *below=x<df+ncp;
     c.side=*below ? -1 : 1;
     c.base=chi_log_density(dd_of(x),&c.chi);
-    if(x>=1e17) {
+    if(x>=1e17 && x>100*(df+ncp)) {
         /* Far beyond every parameter: the density over minus its slope. */
         double r=chi_root(x,df,ncp);
         return c.base.hi-log(0.5-(df/2-1+r)/(2*x));
@@ -159,28 +184,36 @@ typedef struct { Chi chi; double b,c,mean,sd,logx; int lower; } BetaInt;
 static double beta_term(double u,const void *context) {
     const BetaInt *s=context;
     dd at=two_sum(s->mean,u*s->sd);
-    if(!(at.hi>0 && chi_root(at.hi,s->chi.df,s->chi.ncp)>=1e5)) return -INFINITY;
-    double density=chi_log_density(at,&s->chi).hi, half=s->c*at.hi/2;
+    if(!(at.hi>0)) return -INFINITY;
+    double density=chi_root(at.hi,s->chi.df,s->chi.ncp)>=1e5 ? chi_log_density(at,&s->chi).hi
+                   : dnchisq(at.hi,s->chi.df,s->chi.ncp,1);
+    double half=s->c*at.hi/2;
     if(s->lower<0)                                  /* the density in y */
         return density+dgamma(half,s->b,1,1)-M_LN2+log(at.hi)-2*s->logx;
     return density+pgamma(half,s->b,1,!s->lower,1);
 }
 static int beta_huge(double a,double b,double c,double ncp) {
-    return a>0 && b>0 && a<1e14 && b<1e14 && ncp>NCP_INTEGRAL && ncp<1e15 && c>0 && isfinite(c);
+    return a>0 && b>0 && a<1e14 && b<1e14 && ncp>NCP_INTEGRAL && ncp<NCP_MAX && c>0 && isfinite(c);
 }
 /* ln P(B <= y) if lower is 1, ln P(B > y) if 0, ln density if -1. */
 static double beta_huge_integral(double a,double b,double c,double ncp,int lower,double logx) {
     BetaInt s={{2*a,ncp},b,c,2*a+ncp,sqrt(2*(2*a+2*ncp)),logx,lower};
     double point[MAX_POINTS]; int n=0;
+    /* In a far tail the product of the numerator's density and the chi-squared
+     * probability peaks many standard deviations from either: at sqrt(X) =
+     * root below, where the exponents balance. */
+    double side=lower==0 ? 0 : 1, shape=lower==0 ? b : fmax(b-1,0);
+    double rise=1+side*c, lambda=sqrt(ncp);
+    double root=(lambda+sqrt(ncp+8*shape*rise))/(2*rise), peak=root*root;
+    double width=2*root/sqrt(rise);
+    double first=-s.mean/s.sd, centre=(peak-s.mean)/s.sd;
     for(int i=0;i<SPREADS;i++) for(int sign=-1;sign<=1;sign+=2) {
-        point[n++]=sign*spread[i];
+        point[n++]=fmax(first,sign*spread[i]);
+        point[n++]=fmax(first,centre+sign*spread[i]*width/s.sd);
         /* Around the step of the chi-squared probability, c X / 2 = b. */
-        double at=(b+sign*spread[i]*sqrt(b))*2/c, u=(at-s.mean)/s.sd;
-        if(fabs(u)<60) point[n++]=u;
+        double at=(b+sign*spread[i]*sqrt(b))*2/c;
+        if(fabs(at-s.mean)<60*s.sd) point[n++]=fmax(first,(at-s.mean)/s.sd);
     }
-    /* The peak of the product lies between the two. */
-    double other=(2*b/c-s.mean)/s.sd;
-    for(int i=1;i<16;i++) point[n++]=fmax(-60,fmin(60,other))*i/16;
     return log(s.sd)+log_integral(beta_term,&s,point,n);
 }
 static double beta_huge_log(double a,double b,double c,double ncp,int lower) {
@@ -221,12 +254,31 @@ static double student_term(double v,const void *context) {
     if(s->kind==2) return density+u-z*z/2-M_LN_SQRT_2PI;
     return density+pnorm(z,0,1,s->kind==0,1);
 }
+/* Beyond this the series in tails.h loses the tail. */
+#define STUDENT_FAR 1e7
 static int student_extreme(double t,double df,double ncp) {
-    return df>0 && df<1e15 && fabs(ncp)<1e15 && isfinite(t) &&
-           !(df>=0.01 && df<=1e7 && fabs(ncp)<=1e4 && fabs(t)<1e150);
+    return df>0 && isfinite(df) && isfinite(ncp) && isfinite(t) &&
+           !(df>=0.01 && df<=1e7 && fabs(ncp)<=1e4 && fabs(t)<STUDENT_FAR);
+}
+/* When Z is negligible next to ncp, T is ncp / S: a chi-squared tail. */
+static double student_shifted(double t,double df,double ncp,int kind) {
+    if(ncp<0) { t=-t; ncp=-ncp; if(kind<2) kind=!kind; }
+    if(!(t>0)) return kind==1 ? 0 : -INFINITY;
+    double s=ncp/t, y=df/2*s*s;                        /* df S^2 / 2 at T = t */
+    if(kind==2) {
+        double lf=log_gamma_norm(df/2)+M_LN2-df/2*expm1_minus(2*log(s))-log(s);
+        return lf+log(s)-log(t);
+    }
+    return pgamma(y,df/2,1,kind==1,1);                 /* lower T is upper S */
 }
 /* ln of the lower tail (kind 0), the upper tail (1) or the density (2). */
 static double student_integral(double t,double df,double ncp,int kind) {
+    if(fabs(ncp)>=1e15 && fabs(ncp)>=1e8*sqrt(fmax(df,1))) return student_shifted(t,df,ncp,kind);
+    if(df>=1e20) {
+        /* S is 1 to within 1e-10: a normal with its little extra spread. */
+        double spread=hypot(1,t/sqrt(2*df)), z=(t-ncp)/spread;
+        return kind==2 ? dnorm(z,0,1,1)-log(spread) : pnorm(z,0,1,kind==0,1);
+    }
     if(t<0) { t=-t; ncp=-ncp; if(kind<2) kind=!kind; }
     Student s={t,df,ncp,0,0,0,t>0 && ncp>0 && df<=1e7,kind};
     s.constant=log_gamma_norm(df/2)+M_LN2;

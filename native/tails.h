@@ -111,6 +111,12 @@ static double log_total(const LogSum *s) { return s->top+log(s->sum); }
 
 /* ---- Noncentral chi-squared and beta: Poisson mixtures --------------- */
 
+/* So far beyond both parameters that ln of the density and of the upper tail
+ * is -x / 2 to double precision. */
+static int chi_far(double x,double df,double ncp) {
+    return x>1e100 && isfinite(x) && df>=0 && ncp>0 && x>1e40*(df+ncp);
+}
+
 #define NCP_LIMIT 1e6
 typedef struct { double half,x,y,a,b,df; int kind,lower; } Mixture;
 static double mixture_term(const Mixture *m,double j) {
@@ -145,11 +151,16 @@ static double mixture_sum(const Mixture *m) {
 }
 
 static double rk_dnchisq(double x,double df,double ncp,int logp) {
+    if(chi_far(x,df,ncp)) return logp ? -x/2 : 0;
+    if(chi_point(df,ncp) && !isnan(x)) {
+        double r=x==df+ncp ? 1/sqrt(4*M_PI*(df/2+ncp)) : 0;
+        return logp ? log(r) : r;
+    }
     if(chi_huge(x,df,ncp)) {
         Chi c={df,ncp};
         return from_log(chi_log_density(dd_of(x),&c),logp);
     }
-    if(!(x>0 && isfinite(x) && df>=0 && isfinite(df) && ncp>0 && ncp<1e15))
+    if(!(x>0 && isfinite(x) && df>=0 && df<NCP_MAX && ncp>0 && ncp<NCP_MAX))
         return dnchisq(x,df,ncp,logp);
     Mixture m={ncp/2,x,0,0,0,df,0,1};
     double r=mixture_sum(&m);
@@ -163,9 +174,15 @@ static double nchisq_log(double x,double df,double ncp,int lower) {
     return r>0 ? 0 : r;
 }
 static int nchisq_covers(double df,double ncp) {
-    return df>=0 && df<1e15 && ncp>0 && ncp<1e15;
+    return df>=0 && df<NCP_MAX && ncp>0 && ncp<NCP_MAX;
 }
 static double rk_pnchisq(double x,double df,double ncp,int lower,int logp) {
+    if(chi_far(x,df,ncp)) return lower ? (logp ? 0 : 1) : (logp ? -x/2 : 0);
+    if(chi_point(df,ncp) && !isnan(x)) {
+        double mean=df+ncp, r=x<mean ? 0 : x>mean ? 1 : 0.5;
+        if(!lower) r=1-r;
+        return logp ? log(r) : r;
+    }
     if(!(nchisq_covers(df,ncp) && x>0 && isfinite(x))) return pnchisq(x,df,ncp,lower,logp);
     double r=nchisq_log(x,df,ncp,lower);
     if(r>-M_LN2) {  /* near 1: take the complement of the small tail */
@@ -175,12 +192,36 @@ static double rk_pnchisq(double x,double df,double ncp,int lower,int logp) {
     return logp ? r : exp(r);
 }
 static double rk_qnchisq(double p,double df,double ncp,int lower,int logp) {
+    if(chi_point(df,ncp) && (logp ? p<0 && isfinite(p) : p>0 && p<1)) return df+ncp;
     if(!(nchisq_covers(df,ncp) && df>0 && (logp ? p<0 && isfinite(p) : p>0 && p<1)))
         return qnchisq(p,df,ncp,lower,logp);
     double direct=logp ? p : log(p), other=logp ? log1mexp(-p) : log1p(-p);
     if(other<direct) { lower=!lower; direct=other; }
     /* Solve for u = log x; f increases with u for either tail. */
 #define F(u) ((lower ? 1 : -1)*(nchisq_log(exp(u),df,ncp,lower)-direct))
+    /* A lower tail below that of the smallest double gives zero. */
+    /* (measured at 1e-300, where x / 2 is still exact: near 0, P ~ x^(df/2)). */
+    if(lower && direct<nchisq_log(1e-300,df,ncp,1)+df/2*(log(DBL_TRUE_MIN)-log(1e-300)))
+        return 0;
+    double mean=df+ncp, sd=sqrt(2*(df+2*ncp));
+    if(mean>1e8) {
+        /* ln x cannot resolve so narrow a distribution: search in sd. */
+#define G(z) ((lower ? 1 : -1)*(nchisq_log(fmax(mean+(z)*sd,DBL_TRUE_MIN),df,ncp,lower)-direct))
+        double a=-2,b=2,fa=G(a),fb=G(b);
+        while(fa>0 && mean+a*sd>0) { b=a; fb=fa; a*=2; fa=G(a); }
+        while(fb<0 && b<1e300) { a=b; fa=fb; b*=2; fb=G(b); }
+        int side=0;
+        for(int i=0;i<200 && b-a>4*DBL_EPSILON*fmax(fmax(fabs(a),fabs(b)),mean/sd);i++) {
+            double z=isfinite(fa) && isfinite(fb) && fb!=fa ? b-fb*(b-a)/(fb-fa) : (a+b)/2;
+            if(!(z>a && z<b) || i%20==19) z=(a+b)/2;
+            double f=G(z);
+            if(f==0) return mean+z*sd;
+            if(f<0) { a=z; fa=f; if(side<0) fb/=2; side=-1; }
+            else { b=z; fb=f; if(side>0) fa/=2; side=1; }
+        }
+#undef G
+        return fmax(0,mean+(a+b)/2*sd);
+    }
     double step=fmin(1,4*sqrt(2*(df+2*ncp))/(df+ncp));
     double lo=log(df+ncp)-step, hi=log(df+ncp)+step, flo=F(lo), fhi=F(hi);
     while(flo>0 && lo>-750) { hi=lo; fhi=flo; step*=2; lo-=step; flo=F(lo); }
@@ -202,7 +243,7 @@ static double rk_qnchisq(double p,double df,double ncp,int lower,int logp) {
 }
 
 static int nbeta_covers(double a,double b,double ncp) {
-    return a>0 && b>0 && a<1e14 && b<1e14 && ncp>0 && ncp<1e15;
+    return a>0 && b>0 && a<1e14 && b<1e14 && ncp>0 && ncp<NCP_MAX;
 }
 /* log of the cumulative probability at y, with w = 1 - y given separately. */
 /* The mixture handles shapes above 1e6 only near the mean: far outside, its
@@ -214,6 +255,9 @@ static int nbeta_near(double y,double a,double b,double ncp) {
     return fabs(y-mean)<=100*sd;
 }
 static double nbeta_log(double y,double w,double a,double b,double ncp,int lower) {
+    /* The ends, which the search reaches when no quantile is representable. */
+    if(!(w>0)) return lower ? 0 : -INFINITY;
+    if(!(y>0)) return lower ? -INFINITY : 0;
     if(beta_huge(a,b,w/y,ncp)) return fmin(0,beta_huge_log(a,b,w/y,ncp,lower));
     if(!nbeta_near(y,a,b,ncp)) return pnbeta(y,a,b,ncp,lower,1);
     Mixture m={ncp/2,y,w,a,b,0,1,lower};
@@ -242,7 +286,10 @@ static double nbeta_logit_quantile(double p,double a,double b,double ncp,int low
         /* Start at the numerator's mean over the denominator's quantile, and
          * step by the spread of the numerator. */
         double other_p=logp ? p : log(p);
-        double y=qchisq(other_p,2*b,!lower,1), mean=2*a+ncp;
+        /* R's qchisq() takes seconds far out: use the leading term there. */
+        double y=other_p>-700 ? qchisq(other_p,2*b,!lower,1)
+                 : lower ? -2*other_p : 2*exp((other_p+lgammafn(b+1))/b);
+        double mean=2*a+ncp;
         double width=fmax(1e-3,8*sqrt(2*(2*a+2*ncp))/mean);
         if(y>0 && isfinite(y)) { lo=log(mean/y)-width; hi=log(mean/y)+width; }
     }
@@ -253,10 +300,12 @@ static double nbeta_logit_quantile(double p,double a,double b,double ncp,int low
     : (logistic(u)<(a+ncp/2)/(a+ncp/2+b))==(lower!=0) ? -DBL_MAX/4 : 0)-direct))
     double flo=F(lo),fhi=F(hi);
     double grow=hi-lo;
-    while(flo>0 && lo>-1500) { hi=lo; fhi=flo; grow*=2; lo-=grow; flo=F(lo); }
-    while(fhi<0 && hi<1500) { lo=hi; flo=fhi; grow*=2; hi+=grow; fhi=F(hi); }
-    if(flo>0) return lo;
-    if(fhi<0) return hi;
+    /* Beyond these the quantile is not representable: return the end. */
+    lo=fmax(lo,-745); hi=fmin(hi,709);
+    while(flo>0 && lo>-745) { hi=lo; fhi=flo; grow*=2; lo=fmax(-745,lo-grow); flo=F(lo); }
+    while(fhi<0 && hi<709) { lo=hi; flo=fhi; grow*=2; hi=fmin(709,hi+grow); fhi=F(hi); }
+    if(flo>0) return -1500;
+    if(fhi<0) return 1500;
     int side=0;
     for(int i=0;i<200;i++) {
         /* Illinois: false position, halving the value at a stuck end. */
@@ -394,7 +443,7 @@ static double nct_tail(double t,double df,double ncp,int lower) {
 static double rk_pnt(double t,double df,double ncp,int lower,int logp) {
     /* Standalone pnt() returns 1 for a NaN argument. */
     if(isnan(t) || isnan(df) || isnan(ncp)) return t+df+ncp;
-    if(!(ncp!=0 && (student_extreme(t,df,ncp) || (nct_covers(df,ncp) && fabs(t)<1e150))))
+    if(!(ncp!=0 && (student_extreme(t,df,ncp) || nct_covers(df,ncp))))
         return pnt(t,df,ncp,lower,logp);
     double r=nct_tail(t,df,ncp,lower);
     return logp ? r : exp(r);
@@ -423,21 +472,27 @@ static double rk_dnt(double t,double df,double ncp,int logp) {
 }
 static double rk_qnt(double p,double df,double ncp,int lower,int logp) {
     /* The bounded search below also covers a vanishing df, where qnt() loops. */
-    if(!(ncp!=0 && df>0 && df<1e15 && fabs(ncp)<1e15 && (logp ? p<0 && isfinite(p) : p>0 && p<1)))
+    if(!(ncp!=0 && df>0 && isfinite(df) && isfinite(ncp) && (logp ? p<0 && isfinite(p) : p>0 && p<1)))
         return qnt(p,df,ncp,lower,logp);
     double direct=logp ? p : log(p), other=logp ? log1mexp(-p) : log1p(-p);
     if(other<direct) { lower=!lower; direct=other; }
     /* f increases with t for either tail. */
 #define F(t) ((lower ? 1 : -1)*(nct_tail((t),df,ncp,lower)-direct))
-    double step=1, lo=ncp-1, hi=ncp+1, flo=F(lo), fhi=F(hi);
-    while(flo>0 && lo>-1e150) { hi=lo; fhi=flo; step*=4; lo-=step; flo=F(lo); }
-    while(fhi<0 && hi<1e150) { lo=hi; flo=fhi; step*=4; hi+=step; fhi=F(hi); }
+    double step=fmax(1,fabs(ncp)/8), lo=ncp-step, hi=ncp+step, flo=F(lo), fhi=F(hi);
+    while(flo>0 && lo>-DBL_MAX) { hi=lo; fhi=flo; step*=4; lo=fmax(-DBL_MAX,lo-step); flo=F(lo); }
+    while(fhi<0 && hi<DBL_MAX) { lo=hi; flo=fhi; step*=4; hi=fmin(DBL_MAX,hi+step); fhi=F(hi); }
     if(flo>0) return -INFINITY;
     if(fhi<0) return INFINITY;
     int side=0;
+    double wide=1e3*fmax(1,fabs(ncp));
     for(int i=0;i<200;i++) {
-        double t=hi-fhi*(hi-lo)/(fhi-flo);
-        if(!(t>lo && t<hi) || i%20==19) t=(lo+hi)/2;
+        double t;
+        /* Across many orders of magnitude, halve in asinh(t). */
+        if(hi/2-lo/2>wide) t=sinh((asinh(lo)+asinh(hi))/2);
+        else {
+            t=hi-fhi*(hi-lo)/(fhi-flo);
+            if(!(t>lo && t<hi) || i%20==19) t=(lo+hi)/2;
+        }
         double f=F(t);
         if(f==0) return t;
         if(f<0) { lo=t; flo=f; if(side<0) fhi/=2; side=-1; }
