@@ -344,12 +344,13 @@ static double rk_dhyper(double x,double r,double b,double n,int logp) {
  * Y binomial(trials, q), q <= 1/2. */
 typedef struct { double offset,trials,q; int sign; } Limit;
 static int hyper_binomial(double r,double b,double n,Limit *l) {
+    r=nearbyint(r); b=nearbyint(b); n=nearbyint(n);       /* as Mathlib does */
     double total=r+b;
-    if(!(r>=0 && b>=0 && n>=0 && total>=1e15 && isfinite(total) && n<=total &&
-         r==floor(r) && b==floor(b) && n==floor(n))) return 0;
-    double small=1e-16*total;
+    if(!(r>=0 && b>=0 && n>=0 && total>=1e15 && isfinite(r) && isfinite(b) && n<=total)) return 0;
+    /* The sum may overflow; the proportions do not. */
+    double half=r/2+b/2, p=r/2/half, q=b/2/half, small=1e-16*fmin(total,DBL_MAX);
     if(n*n<small) {                              /* n draws with replacement */
-        *l=r<=b ? (Limit){0,n,r/total,1} : (Limit){n,n,b/total,-1};
+        *l=r<=b ? (Limit){0,n,p,1} : (Limit){n,n,q,-1};
     } else if(r*r<small) {                       /* the roles of r and n swap */
         double rest=(r-n)+b;
         *l=n<=rest ? (Limit){0,r,n/total,1} : (Limit){r,r,rest/total,-1};
@@ -379,8 +380,11 @@ static double rk_phyper(double x,double r,double b,double n,int lower,int logp) 
     double at=floor(x+1e-7);
     Limit l;
     /* The ends of the support, which Mathlib may only reach after a loop. */
+    if(!hyper_whole(r,b,n) && isfinite(r) && isfinite(b) && isfinite(n)) {
+        r=nearbyint(r); b=nearbyint(b); n=nearbyint(n);
+    }
     if(r>=0 && b>=0 && n>=0 && isfinite(r) && isfinite(b) && isfinite(n) && n<=r+b &&
-       r==floor(r) && b==floor(b) && n==floor(n) && (at>=fmin(n,r) || at<fmax(0,n-b))) {
+       r==floor(r) && b==floor(b) && n==floor(n) && (r+b>=1e15) && (at>=fmin(n,r) || at<fmax(0,n-b))) {
         int all=at>=fmin(n,r);
         return all==(lower!=0) ? (logp ? 0 : 1) : (logp ? -INFINITY : 0);
     }
