@@ -192,8 +192,10 @@ static double beta_term(double u,const void *context) {
         return density+dgamma(half,s->b,1,1)-M_LN2+log(at.hi)-2*s->logx;
     return density+pgamma(half,s->b,1,!s->lower,1);
 }
+/* A huge ncp, or shapes beyond what Mathlib can search. */
 static int beta_huge(double a,double b,double c,double ncp) {
-    return a>0 && b>0 && a<1e14 && b<1e14 && ncp>NCP_INTEGRAL && ncp<NCP_MAX && c>0 && isfinite(c);
+    return a>0 && b>0 && a<NCP_MAX && b<NCP_MAX && ncp>0 && ncp<NCP_MAX &&
+           (ncp>NCP_INTEGRAL || a>=1e14 || b>=1e14) && c>0 && isfinite(c);
 }
 /* ln P(B <= y) if lower is 1, ln P(B > y) if 0, ln density if -1. */
 static double beta_huge_integral(double a,double b,double c,double ncp,int lower,double logx) {
@@ -204,7 +206,7 @@ static double beta_huge_integral(double a,double b,double c,double ncp,int lower
      * root below, where the exponents balance. */
     double side=lower==0 ? 0 : 1, shape=lower==0 ? b : fmax(b-1,0);
     double rise=1+side*c, lambda=sqrt(ncp);
-    double root=(lambda+sqrt(ncp+8*shape*rise))/(2*rise), peak=root*root;
+    double root=(lambda+hypot(lambda,sqrt(8*shape)*sqrt(rise)))/(2*rise), peak=root*root;
     double width=2*root/sqrt(rise);
     double first=-s.mean/s.sd, centre=(peak-s.mean)/s.sd;
     for(int i=0;i<SPREADS;i++) for(int sign=-1;sign<=1;sign+=2) {
@@ -214,7 +216,9 @@ static double beta_huge_integral(double a,double b,double c,double ncp,int lower
         double at=(b+sign*spread[i]*sqrt(b))*2/c;
         if(fabs(at-s.mean)<60*s.sd) point[n++]=fmax(first,(at-s.mean)/s.sd);
     }
-    return log(s.sd)+log_integral(beta_term,&s,point,n);
+    int kept=0;
+    for(int i=0;i<n;i++) if(isfinite(point[i])) point[kept++]=point[i];
+    return log(s.sd)+log_integral(beta_term,&s,point,kept);
 }
 static double beta_huge_log(double a,double b,double c,double ncp,int lower) {
     double r=beta_huge_integral(a,b,c,ncp,lower,0);

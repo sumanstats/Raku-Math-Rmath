@@ -243,7 +243,8 @@ static double rk_qnchisq(double p,double df,double ncp,int lower,int logp) {
 }
 
 static int nbeta_covers(double a,double b,double ncp) {
-    return a>0 && b>0 && a<1e14 && b<1e14 && ncp>0 && ncp<NCP_MAX;
+    return a>0 && b>0 && isfinite(a) && isfinite(b) && ncp>0 && isfinite(ncp) &&
+           (fmax(fmax(a,b),ncp)<NCP_MAX || a>=1e40 || b>=1e40);
 }
 /* log of the cumulative probability at y, with w = 1 - y given separately. */
 /* The mixture handles shapes above 1e6 only near the mean: far outside, its
@@ -254,10 +255,31 @@ static int nbeta_near(double y,double a,double b,double ncp) {
     double sd=sqrt(mean*(b/(first+b))/(first+b+1)+ncp/2*(b/(first+b))*(b/(first+b))/((first+b)*(first+b)));
     return fabs(y-mean)<=100*sd;
 }
+/* When one side of B = X / (X + Y) outweighs the other beyond measure, it is a
+ * constant, and a single chi-squared or gamma tail remains. */
+static int beta_lopsided(double y,double w,double a,double b,double ncp,int kind,double *result) {
+    double A=a+ncp/2;
+    if(!(ncp>0 && isfinite(A) && isfinite(b) && (A>=1e40 || b>=1e40) && y>0 && w>0)) return 0;
+    if(b>1e10*A) {                          /* Y is 2b: X <= 2b y / w */
+        double x=2*(b*(y/w));
+        *result=kind<0 ? rk_dnchisq(x,2*a,ncp,1)+log(2*b)-2*log(w)
+                       : rk_pnchisq(x,2*a,ncp,kind,1);
+    } else if(A>1e10*b) {                   /* X is 2A: Y >= 2A w / y */
+        double x=A*(w/y);
+        *result=kind<0 ? dgamma(x,b,1,1)+log(A)-2*log(y) : pgamma(x,b,1,!kind,1);
+    } else {                                /* both: narrower than doubles */
+        double p=A/(A+b), sd=sqrt(p*(b/(A+b))/(A+b));
+        double z=(y-p)/sd;
+        *result=kind<0 ? dnorm(z,0,1,1)-log(sd) : pnorm(z,0,1,kind,1);
+    }
+    return 1;
+}
 static double nbeta_log(double y,double w,double a,double b,double ncp,int lower) {
     /* The ends, which the search reaches when no quantile is representable. */
     if(!(w>0)) return lower ? 0 : -INFINITY;
     if(!(y>0)) return lower ? -INFINITY : 0;
+    double limit;
+    if(beta_lopsided(y,w,a,b,ncp,lower,&limit)) return fmin(0,limit);
     if(beta_huge(a,b,w/y,ncp)) return fmin(0,beta_huge_log(a,b,w/y,ncp,lower));
     if(!nbeta_near(y,a,b,ncp)) return pnbeta(y,a,b,ncp,lower,1);
     Mixture m={ncp/2,y,w,a,b,0,1,lower};
@@ -282,7 +304,11 @@ static double nbeta_logit_quantile(double p,double a,double b,double ncp,int low
     double direct=logp ? p : log(p), other=logp ? log1mexp(-p) : log1p(-p);
     if(other<direct) { lower=!lower; direct=other; }
     double lo=-1,hi=1;
-    if(ncp>NCP_INTEGRAL) {
+    if(a>=1e14 || b>=1e14) {
+        /* Start at the mean: R's qchisq() need not return here. */
+        double start=log(a+ncp/2)-log(b);
+        lo=start-1; hi=start+1;
+    } else if(ncp>NCP_INTEGRAL) {
         /* Start at the numerator's mean over the denominator's quantile, and
          * step by the spread of the numerator. */
         double other_p=logp ? p : log(p);
@@ -338,6 +364,8 @@ static double rk_qf(double p,double df1,double df2,int lower,int logp) {
 }
 
 static double rk_dnbeta(double x,double a,double b,double ncp,int logp) {
+    double limit;
+    if(x>0 && x<1 && beta_lopsided(x,1-x,a,b,ncp,-1,&limit)) return logp ? limit : exp(limit);
     if(!(x>0 && x<1 && beta_huge(a,b,(1-x)/x,ncp))) return dnbeta(x,a,b,ncp,logp);
     double r=beta_huge_integral(a,b,(1-x)/x,ncp,-1,log(x));
     return logp ? r : exp(r);
