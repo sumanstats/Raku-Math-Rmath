@@ -160,6 +160,19 @@ static mp mp_ln(mp a) {                                  /* a > 0 */
     mp t=mp_div(mp_sub(m,mp_of(1)),mp_add(m,mp_of(1)));
     return mp_add(mp_scale(mp_arc_series(t,1),1),mp_mul(mp_of((double)a.exponent),mp_ln2()));
 }
+static mp mp_exp(mp x) {
+    if(!x.sign) return mp_of(1);
+    double k=nearbyint(mp_double(x)/M_LN2);
+    mp r=mp_scale(mp_sub(x,mp_mul(mp_of(k),mp_ln2())),-20), term=r, sum=r;
+    for(uint32_t i=2;i<200;i++) {
+        term=mp_div_small(mp_mul(term,r),i);
+        if(mp_negligible(term,sum)) break;
+        sum=mp_add(sum,term);
+    }
+    /* e^(2r) - 1 = s (s + 2), with s = e^r - 1 */
+    for(int i=0;i<20;i++) sum=mp_mul(sum,mp_add(sum,mp_of(2)));
+    return mp_scale(mp_add(sum,mp_of(1)),(long)k);
+}
 static mp mp_atan(mp t) {
     /* atan t = 2 atan(t / (1 + sqrt(1 + t^2))) */
     int halvings=0;

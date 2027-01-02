@@ -673,7 +673,7 @@ static double exact_besselJ(double x,double nu,double r) {
         return odd ? -v : v;
     }
     if((nu>0 && x<nu) || !near_zero(r,x,nu)) return r;   /* no zeros below nu */
-    if(x<=800) return fabs(nu)<=1000 ? series_j(x,nu).hi : r;
+    if(x<=800) return fabs(nu)<=1000 ? mp_double(series_j(x,nu)) : r;
     if(nu*nu<30*x) { dd j,y; hankel_exact(x,nu,&j,&y); return j.hi; }
     return nu>0 && x<1e12 ? recurred(x,nu,0,1) : r;
 }
@@ -685,11 +685,11 @@ static double exact_besselY(double x,double nu,double r) {
             double v=series_y_integer(x,(int)fabs(nu));
             return nu<0 && fmod(nu,2)!=0 ? -v : v;
         }
-        /* Y_v = (J_v cos(v pi) - J_-v) / sin(v pi) */
-        dd whole=dd_of(nearbyint(nu)), part=sub(dd_of(nu),whole);
-        dd s=sinpi_dd(part), c=sinpi_dd(sub(dd_of(0.5),dd_of(fabs(part.hi))));
-        if(fmod(whole.hi,2)!=0) { s=neg(s); c=neg(c); }
-        return divide(sub(mul(series_j(x,nu),c),series_j(x,-nu)),s).hi;
+        /* Y_v = (J_v cos(v pi) - J_-v) / sin(v pi), in full precision: near
+         * an integer order the two terms almost cancel. */
+        mp sine,cosine;
+        mp_sincos(mp_mul(mp_of(fmod(nu,2)),mp_pi()),&sine,&cosine);
+        return mp_double(mp_div(mp_sub(mp_mul(series_j(x,nu),cosine),series_j(x,-nu)),sine));
     }
     if(nu*nu<30*x) { dd j,y; hankel_exact(x,nu,&j,&y); return y.hi; }
     return nu>0 && x<1e12 ? recurred(x,nu,1,1) : r;

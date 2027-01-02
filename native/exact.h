@@ -62,6 +62,23 @@ static void hankel_exact(double x,double nu,dd *j,dd *y) {
     *j=mul(amplitude,sub(mul(p,c),mul(q,s)));
     *y=mul(amplitude,add(mul(p,s),mul(q,c)));
 }
+/* ln |Gamma(z)| for z away from the poles, by Stirling's series from 1024
+ * upwards, good to about 50 digits. */
+static mp mp_lgamma(mp z) {
+    mp product=mp_of(1), limit=mp_of(1024);
+    while(z.sign<=0 || !mp_larger(&z,&limit)) { product=mp_mul(product,z); z=mp_add(z,mp_of(1)); }
+    static const double num[]={1,-1,1,-1,1,-691,1,-3617};
+    static const uint32_t den[]={12,360,1260,1680,1188,360360,156,122400};
+    mp inverse=mp_inverse(z), square=mp_mul(inverse,inverse), power=inverse;
+    mp r=mp_sub(mp_mul(mp_sub(z,mp_of(0.5)),mp_ln(z)),z);
+    r=mp_add(r,mp_scale(mp_add(mp_ln(mp_pi()),mp_ln2()),-1));
+    for(int k=0;k<8;k++) {
+        r=mp_add(r,mp_div_small(mp_mul(power,mp_of(num[k])),den[k]));
+        power=mp_mul(power,square);
+    }
+    product.sign=1;
+    return mp_sub(r,mp_ln(product));
+}
 /* The sum of (-x^2/4)^k / (k! (nu+1)_k): J without its prefactor. Its terms
  * reach e^x, well within the precision for x up to 800. */
 static mp series_sum(double x,double nu) {
@@ -76,14 +93,15 @@ static mp series_sum(double x,double nu) {
     }
     return sum;
 }
-static dd lgamma_dd(double x);
-static int gamma_sign(double x);
-/* J of a real order which is not a negative integer. */
-static dd series_j(double x,double nu) {
-    dd sum=mp_dd(series_sum(x,nu));
-    dd front=exp_dd(sub(mul(dd_of(nu),ln_dd(dd_of(x/2))),lgamma_dd(nu+1)));
-    if(gamma_sign(nu+1)<0) front=neg(front);
-    return mul(front,sum);
+/* J of a real order which is not a negative integer: (x/2)^nu / Gamma(nu+1)
+ * times the series. */
+static mp series_j(double x,double nu) {
+    mp order=mp_of(nu);
+    mp exponent=mp_sub(mp_mul(order,mp_ln(mp_of(x/2))),mp_lgamma(mp_add(order,mp_of(1))));
+    mp r=mp_mul(mp_exp(exponent),series_sum(x,nu));
+    /* Gamma(nu+1) is negative between -2 and -1, -4 and -3, and so on. */
+    if(nu<-1 && fmod(floor(nu),2)==0) r=mp_neg(r);
+    return r;
 }
 /* Euler's constant, by the method of Brent and McMillan. */
 static mp mp_euler(void) {
@@ -136,21 +154,6 @@ static double series_y_integer(double x,int n) {
 
 /* ---- Binomial coefficients of enormous arguments ------------------------ */
 
-/* ln Gamma(z) for z > 0, by Stirling's series from 1024 upwards. */
-static mp mp_lgamma(mp z) {
-    mp product=mp_of(1), limit=mp_of(1024);
-    while(!mp_larger(&z,&limit)) { product=mp_mul(product,z); z=mp_add(z,mp_of(1)); }
-    static const double num[]={1,-1,1,-1,1,-691,1,-3617};
-    static const uint32_t den[]={12,360,1260,1680,1188,360360,156,122400};
-    mp inverse=mp_inverse(z), square=mp_mul(inverse,inverse), power=inverse;
-    mp r=mp_sub(mp_mul(mp_sub(z,mp_of(0.5)),mp_ln(z)),z);
-    r=mp_add(r,mp_scale(mp_add(mp_ln(mp_pi()),mp_ln2()),-1));
-    for(int k=0;k<8;k++) {
-        r=mp_add(r,mp_div_small(mp_mul(power,mp_of(num[k])),den[k]));
-        power=mp_mul(power,square);
-    }
-    return mp_sub(r,mp_ln(product));
-}
 /* ln |C(n, k)| and its sign, for finite n and an integer k >= 0 that has
  * already been checked against an integer n. */
 static dd choose_exact(double n,double k,int *sign) {
