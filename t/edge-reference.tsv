@@ -1,7 +1,8 @@
 # function, first argument, named arguments, result of the same call in R 4.6.1.
 # "error": invalid input, for which this module raises X::Rmath::Domain (R gives a value or NaN).
 # Rows where R is inaccurate or wrong hold mpmath values instead: three qf rows,
-# dcauchy and dweibull at 1e308, and pweibull at the smallest double.
+# dcauchy and dweibull at 1e308, pweibull at the smallest double, and two
+# qnbinom and one qpois quantile of probabilities next to 0 or 1.
 dnorm	-Inf	mean=0;sd=1	0
 dnorm	-Inf	mean=0;sd=1;log=1	-Inf
 dnorm	-1e308	mean=0;sd=1	0
@@ -1551,7 +1552,7 @@ qnbinom	0	size=3;prob=0.4	0
 qnbinom	0	size=3;prob=0.4;lower_tail=0	Inf
 qnbinom	0	size=3;prob=0.4;log_p=1	Inf
 qnbinom	4.9406564584124654e-324	size=3;prob=0.4	0
-qnbinom	4.9406564584124654e-324	size=3;prob=0.4;lower_tail=0	1482
+qnbinom	4.9406564584124654e-324	size=3;prob=0.4;lower_tail=0	1480
 qnbinom	4.9406564584124654e-324	size=3;prob=0.4;log_p=1	error
 qnbinom	1e-300	size=3;prob=0.4	0
 qnbinom	1e-300	size=3;prob=0.4;lower_tail=0	1375
@@ -1559,7 +1560,7 @@ qnbinom	1e-300	size=3;prob=0.4;log_p=1	error
 qnbinom	0.5	size=3;prob=0.4	4
 qnbinom	0.5	size=3;prob=0.4;lower_tail=0	4
 qnbinom	-0.6931471805599453	size=3;prob=0.4;log_p=1	4
-qnbinom	0.9999999999999999	size=3;prob=0.4	78
+qnbinom	0.9999999999999999	size=3;prob=0.4	84
 qnbinom	0.9999999999999999	size=3;prob=0.4;lower_tail=0	0
 qnbinom	0.9999999999999999	size=3;prob=0.4;log_p=1	error
 qnbinom	1	size=3;prob=0.4	Inf
@@ -1673,7 +1674,7 @@ qpois	1e-300	lambda=4;log_p=1	error
 qpois	0.5	lambda=4	4
 qpois	0.5	lambda=4;lower_tail=0	4
 qpois	-0.6931471805599453	lambda=4;log_p=1	4
-qpois	0.9999999999999999	lambda=4	28
+qpois	0.9999999999999999	lambda=4	29
 qpois	0.9999999999999999	lambda=4;lower_tail=0	0
 qpois	0.9999999999999999	lambda=4;log_p=1	error
 qpois	1	lambda=4	Inf
