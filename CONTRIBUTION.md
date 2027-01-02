@@ -157,7 +157,7 @@ Edit `README.rakudoc`, never `README.md`, then run `raku tools/update-readme.rak
 Follow these steps in order before publishing a new release to the Raku
 ecosystem (`zef:sumankhanal` via `fez`):
 
-1. **Bump the version consistently across all files** (versions must increase as Raku compares them, part by part: after `0.84` use `0.85` or `0.90`, since `0.9` sorts lower than `0.84`):
+1. **Bump the version consistently across all files** (versions must increase as Raku compares them, part by part: after `0.85` use `0.86` or `0.90`, since `0.9` sorts lower than `0.85`):
    - `META6.json` (`"version"`, confirm `"auth": "zef:sumankhanal"`, `"authors": ["Dr Suman Khanal"]`, and `"source-url": "https://github.com/sumanstats/Raku-Math-Rmath"`)
    - `lib/Math/Rmath.rakumod` (`our constant VERSION = '...';`)
    - `CMakeLists.txt` (`project(MathRmathRaku VERSION ... LANGUAGES C)`)
@@ -195,7 +195,7 @@ ecosystem (`zef:sumankhanal` via `fez`):
    ```sh
    rm -rf build .precomp resources/libraries/librmath-raku.* resources/libraries/rmath-raku.*
    zef --install-to="inst#$PWD/build/release-check" install .
-   raku -I"inst#$PWD/build/release-check" -e 'use Math::Rmath:ver<0.84>:auth<zef:sumankhanal>; say Math::Rmath::VERSION'
+   raku -I"inst#$PWD/build/release-check" -e 'use Math::Rmath:ver<0.85>:auth<zef:sumankhanal>; say Math::Rmath::VERSION'
    rm -rf build .precomp resources/libraries/librmath-raku.* resources/libraries/rmath-raku.*
    ```
 
@@ -233,7 +233,7 @@ ecosystem (`zef:sumankhanal` via `fez`):
 
 8. **Tag the release in Git:**
    ```sh
-   git tag -a v0.84 -m "Release Math::Rmath 0.84"
-   git push origin v0.84
+   git tag -a v0.85 -m "Release Math::Rmath 0.85"
+   git push origin v0.85
    ```
    After a few minutes, verify the live ecosystem install in a fresh directory with `zef install Math::Rmath`.

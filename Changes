@@ -1,81 +1,96 @@
 Revision history for Raku Math::Rmath (Author: Dr Suman Khanal)
 
-Unreleased
-    The public API is unchanged. Some results differ from R's where R is
+0.85  2027-01-02
+    The public API is unchanged: no name, signature or default differs from
+    0.84. Some results differ from R's, and from 0.84's, where those were
     inaccurate.
 
+    Special functions
     - gamma, lgamma, digamma, trigamma and psigamma lost digits near their
       zeros and poles (sometimes keeping only 3).
-    - psigamma() with deriv above 3 returned NaN for negative x.
-    - beta, lbeta, choose and lchoose lost digits for large or tiny arguments.
-    - besselI and besselJ returned 0 for tiny x where the value is not 0.
-    - besselI and besselY lost digits for large x.
-    - besselI, besselK and besselJ of order 100 or more could return 0, or
-      besselI NaN, where the value is an ordinary number.
-    - besselI and besselJ returned 0 for small x at orders of 35 and more.
-    - besselJ and besselY lost digits for x of 1000 and more at large order,
-      and besselJ could be wrong by far more, or 0, beyond x = 1e5.
-    - choose and lchoose lost digits, or returned 0, when k was huge.
+    - psigamma() with deriv above 3 returned NaN for negative x. It now also
+      works for deriv above 100 (up to 1e6), where it was NaN.
     - digamma and trigamma were wrong for non-integers below -1e15.
-    - qnbinom() still never returned for a small size with a huge mean. Large
-      quantiles are now found by bisection.
+    - beta, lbeta, choose and lchoose lost digits for large or tiny arguments,
+      and choose and lchoose returned 0 for some huge k.
+    - choose and lchoose now use an n close to an integer as given, where R
+      rounds it; huge arguments are computed.
     - lgamma1p() near 1 and pow1p() lost digits.
 
+    Bessel functions
+    - besselI and besselJ returned 0 for tiny x, and for small x at orders of
+      35 and more, where the value is not 0.
+    - besselI, besselK and besselJ of order 100 or more could return 0, or
+      besselI NaN, where the value is an ordinary number.
+    - besselI and besselY lost digits for large x; besselY also at orders
+      between 2e6 and 1e7.
+    - besselJ and besselY lost digits for x of 1000 and more at large order,
+      and besselJ could be wrong by far more, or 0, beyond x = 1e5.
+    - besselJ and besselY keep their relative accuracy next to their zeros,
+      including negative non-integer orders, and near negative integer and
+      half-integer orders.
+
+    Densities, tails and quantiles
     - dbinom, dpois, dnbinom, dgamma, dchisq, dbeta and df lost digits, up to
       half of them, with very large parameters.
-    - qgamma, qchisq, qbeta and qf could be wrong by 0.005% or more for
-      probabilities close to 1.
-    - pbeta, pbinom, pnbinom and pf with log_p returned -Inf or wrong values
-      far in the tails, and lost digits with huge shapes.
-    - dhyper and phyper lost digits with huge populations.
-    - pbeta, pbinom, pnbinom, pf and ppois lost digits with one very large
-      and one small parameter.
-    - qbinom, qpois, qnbinom, qgeom and qhyper could be off by one or more for
-      probabilities next to 0 or 1.
-    - besselJ and besselY of large negative non-integer order lost relative
-      accuracy next to zeros and near integer and half-integer orders.
-    - ptukey and qtukey were wrong, or -Inf, for log probabilities below
-      about -750.
-    - Noncentral pf, pbeta and their quantiles were wrong with a huge second
-      parameter or a tiny x.
-    - phyper and qhyper could loop for ever with huge arguments.
-    - Many contrived calls that took up to a minute are much faster.
-    - qsignrank and qwilcox returned 0 for tiny probabilities.
-    - ptukey and qtukey were accurate to about 8 digits at best, and could not
-      resolve small upper tails at all.
+    - dlnorm and plnorm lost digits with a tiny sdlog; qnorm in the upper tail
+      near 0.5; qt near 0.5; dgeom and pgeom in the far tail.
+    - qlnorm and qlogis lost digits where two terms cancel.
     - dcauchy, pcauchy, dexp, dweibull, pweibull, qexp and qweibull returned
       0, -Inf or NaN far in the tails where the value is an ordinary number.
-    - dlnorm and plnorm lost digits with a tiny sdlog; qnorm lost digits in the
-      upper tail near 0.5; qt near 0.5; dgeom and pgeom in the far tail.
-    - psigamma() now works for deriv above 100 (up to 1e6), where it was NaN.
+    - pbeta, pbinom, pnbinom and pf with log_p returned -Inf or wrong values
+      far in the tails.
+    - pbeta, pbinom, pnbinom and pf lost digits with huge shapes, and with one
+      very large and one small parameter (some tails kept only 5 or 6).
+    - pgamma, pchisq and ppois were off from about the ninth or tenth digit
+      for huge parameters.
+    - qgamma, qchisq, qbeta and qf could be wrong by 0.005% or more for
+      probabilities close to 1.
+    - qbinom, qpois, qnbinom, qgeom and qhyper could be off by one or more for
+      probabilities next to 0 or 1.
+    - qsignrank and qwilcox returned 0 for tiny probabilities.
+    - dhyper and phyper lost digits with huge populations.
+    - phyper and qhyper could loop for ever with huge arguments. With
+      populations of 1e15 and more they now use a binomial or normal
+      approximation where one applies.
+    - qnbinom() could still never return, for a small size with a huge mean or
+      a size near the largest double. Large quantiles are found by bisection.
 
-    - Noncentral t, chi-squared, beta and F with extreme parameters could be
-      entirely wrong, as in R: pchisq() gave 0.999 for an upper tail of 0.023.
-    - ptukey and qtukey with more than 1000 means were off by 1% or more.
-    - besselY lost a few digits at orders between 2e6 and 1e7.
+    Studentized range
+    - ptukey and qtukey were accurate to about 8 digits at best, could not
+      resolve small upper tails, and were off by 1% or more with more than
+      1000 means.
+    - ptukey and qtukey were wrong, or -Inf, for log probabilities below
+      about -750.
 
+    Noncentral distributions
+    - t, chi-squared, beta and F with extreme parameters could be entirely
+      wrong, as in R: pchisq() gave 0.999 for an upper tail of 0.023.
+    - Beta and F with large shapes far from the mean, with a huge second
+      parameter, or with a tiny x were badly wrong.
+    - Beta, F and t were wrong far in some tails (very large |t|, or log
+      probabilities of -1e5 and below).
+
+    Speed
     - Computed where R returns NaN, hangs or takes many seconds: Bessel
       functions of order above 1e7, ptukey and qtukey with df below 2 or huge
       numbers of groups, ncp, df or shapes of 1e15 and more, and quantiles of
       extreme log probabilities.
-    - pgamma, pchisq and ppois were off from the ninth digit for huge
-      parameters; qlnorm and qlogis lost digits where two terms cancel.
-    - besselJ and besselY keep their relative accuracy next to their zeros.
-    - choose and lchoose now use an n close to an integer as given, where R
-      rounds it; huge arguments are computed.
-    - Noncentral beta and F with large shapes far from the mean were badly
-      wrong.
-    - qnbinom could hang for a size near the largest double.
-    - Noncentral beta, F and t were wrong far in some tails (very large |t|, or
-      log probabilities of -1e5 and below).
+    - ptukey now takes a few milliseconds and qtukey usually up to about
+      0.25 s.
+    - Many contrived calls with enormous arguments are much faster.
+    - ** is about twice as fast: about 23 ns per power instead of 50 ns.
 
-    ptukey now takes a few milliseconds and qtukey up to about 0.25 s.
+    Known limits (see VERIFICATION.md)
+    - Noncentral qbeta with a subnormal shape takes about 30 s and its value is
+      not reliable; a few other enormous-argument calls take up to about 4 s.
+    - Some far tails keep relative errors up to about 1e-12.
 
-    ** is about twice as fast: about 23 ns per power instead of 50 ns.
-
-    The corrections are in native/special.h, distributions.h, closed.h,
-    tukey.h, noncentral.h, large-order.h, exact.h, mp.h and tails.h, in double-double arithmetic where needed. R's sources
-    are unchanged.
+    Internals
+    - The corrections are in native/special.h, distributions.h, closed.h,
+      tukey.h, noncentral.h, large-order.h, exact.h, mp.h, dd.h and tails.h,
+      in double-double arithmetic or better where needed. R's sources are
+      unchanged.
 
     Tests
     - 18-special (new): every special function against mpmath
@@ -88,8 +103,8 @@ Unreleased
     - 21-beyond-r (new): arguments beyond the range of R's algorithms
       (beyond-reference.tsv), with a time limit on every call.
     - AGENTS.md (new) states the rules and expectations for coding agents.
-    - Where R is wrong, expected values in reference.tsv, edge-reference.tsv and
-      09-r-4.6.2-conformance are now mpmath values.
+    - Where R is wrong, expected values in reference.tsv, edge-reference.tsv,
+      09-r-4.6.2-conformance and the other tests are now computed values.
 
 0.84  2026-12-31
     The public API is unchanged.

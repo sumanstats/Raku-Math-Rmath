@@ -1,6 +1,6 @@
 # Math::Rmath Raku — API
 
-**Author:** Dr Suman Khanal · **Version:** 0.84
+**Author:** Dr Suman Khanal · **Version:** 0.85
 
 ## Calling conventions
 
