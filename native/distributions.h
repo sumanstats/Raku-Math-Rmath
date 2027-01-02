@@ -339,9 +339,61 @@ static double rk_dhyper(double x,double r,double b,double n,int logp) {
     if(!(hyper_whole(r,b,n) && count(x) && x<=r && x<=n && n-x<=b)) return dhyper(x,r,b,n,logp);
     return from_log(hyper_log_density(x,r,b,n),logp);
 }
+/* Populations of 1e15 and more, where Mathlib can loop for ever. When two of
+ * the draws are almost never the same kind of item, X = offset + sign * Y with
+ * Y binomial(trials, q), q <= 1/2. */
+typedef struct { double offset,trials,q; int sign; } Limit;
+static int hyper_binomial(double r,double b,double n,Limit *l) {
+    double total=r+b;
+    if(!(r>=0 && b>=0 && n>=0 && total>=1e15 && isfinite(total) && n<=total &&
+         r==floor(r) && b==floor(b) && n==floor(n))) return 0;
+    double small=1e-16*total;
+    if(n*n<small) {                              /* n draws with replacement */
+        *l=r<=b ? (Limit){0,n,r/total,1} : (Limit){n,n,b/total,-1};
+    } else if(r*r<small) {                       /* the roles of r and n swap */
+        double rest=(r-n)+b;
+        *l=n<=rest ? (Limit){0,r,n/total,1} : (Limit){r,r,rest/total,-1};
+    } else if(b*b<small) {                       /* few of the other kind */
+        double rest=(r-n)+b;
+        *l=n<=rest ? (Limit){n,b,n/total,-1} : (Limit){n-b,b,rest/total,1};
+    } else return 0;
+    return 1;
+}
+/* Otherwise, with a standard deviation of 1e8 and more, X is normal once the
+ * skewness is removed, and Mathlib would take for ever. */
+typedef struct { dd mean; double sd,skew; } Normal;
+static int hyper_normal(double r,double b,double n,Normal *g) {
+    double total=r+b;
+    if(!(r>=0 && b>=0 && n>=0 && total>=1e15 && isfinite(total) && n<=total &&
+         r==floor(r) && b==floor(b) && n==floor(n))) return 0;
+    double p=r/total, q=b/total, f=n/total;
+    double variance=n*p*q*fmax(0,(total-n)/total);
+    if(!(variance>=1e16 && isfinite(variance))) return 0;
+    g->mean=mul(dd_of(n),divide(dd_of(r),two_sum(r,b)));
+    g->sd=sqrt(variance);
+    g->skew=(q-p)*(1-2*f)/g->sd;
+    return 1;
+}
 /* The tail on the far side of the mean, summed from its largest term. */
 static double rk_phyper(double x,double r,double b,double n,int lower,int logp) {
     double at=floor(x+1e-7);
+    Limit l;
+    /* The ends of the support, which Mathlib may only reach after a loop. */
+    if(r>=0 && b>=0 && n>=0 && isfinite(r) && isfinite(b) && isfinite(n) && n<=r+b &&
+       r==floor(r) && b==floor(b) && n==floor(n) && (at>=fmin(n,r) || at<fmax(0,n-b))) {
+        int all=at>=fmin(n,r);
+        return all==(lower!=0) ? (logp ? 0 : 1) : (logp ? -INFINITY : 0);
+    }
+    if(!hyper_whole(r,b,n) && isfinite(x) && hyper_binomial(r,b,n,&l)) {
+        if(l.sign>0) return rk_pbinom(at-l.offset,l.trials,l.q,lower,logp);
+        return rk_pbinom(l.offset-at-1,l.trials,l.q,!lower,logp);
+    }
+    Normal g;
+    if(!hyper_whole(r,b,n) && isfinite(x) && hyper_normal(r,b,n,&g)) {
+        double z=sub(two_sum(at,0.5),g.mean).hi/g.sd;
+        if(fabs(z)<1e3) z-=g.skew/6*(z*z-1);
+        return pnorm(z,0,1,lower,logp);
+    }
     if(!(hyper_whole(r,b,n) && at>=fmax(0,n-b) && at<fmin(n,r))) return phyper(x,r,b,n,lower,logp);
     /* Sum the side that holds less than about half, to avoid cancellation. */
     int upward=at+0.5>=n*(r/(r+b));

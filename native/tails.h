@@ -362,6 +362,8 @@ static double nbeta_logit_quantile(double p,double a,double b,double ncp,int low
     }
     /* f increases with u for either tail. */
 #define F(u) ((lower ? 1 : -1)*(nbeta_log(logistic(u),logistic(-(u)),a,b,ncp,lower)-direct))
+    /* So far out that the quantile is 1 to double precision: do not search. */
+    if(direct<-1e4 && !lower && nbeta_log(1-0x1p-53,0x1p-53,a,b,ncp,lower)>direct) return 1500;
     double flo=F(lo),fhi=F(hi);
     double grow=hi-lo;
     /* Beyond these the quantile is not representable: return the end. */
@@ -646,6 +648,17 @@ static double checked_qnbinom_mu(double p,double size,double mu,int lower,int lo
     return checked_quantile(&d,r,0,INFINITY,p,lower,logp);
 }
 static double checked_qhyper(double p,double red,double black,double n,int lower,int logp) {
+    Limit l;
+    if(!hyper_whole(nearbyint(red),nearbyint(black),nearbyint(n)) && (logp ? p<=0 : p>=0 && p<=1) &&
+       hyper_binomial(nearbyint(red),nearbyint(black),nearbyint(n),&l))
+        return l.offset+l.sign*rk_qbinom(p,l.trials,l.q,l.sign>0 ? lower : !lower,logp);
+    Normal g;
+    if(!hyper_whole(nearbyint(red),nearbyint(black),nearbyint(n)) && (logp ? p<0 && isfinite(p) : p>0 && p<1) &&
+       hyper_normal(nearbyint(red),nearbyint(black),nearbyint(n),&g)) {
+        double z=qnorm(p,0,1,lower,logp);
+        if(fabs(z)<1e3) z+=g.skew/6*(z*z-1);
+        return ceil(add(g.mean,dd_of(g.sd*z-0.5)).hi);
+    }
     double r=rk_qhyper(p,red,black,n,lower,logp);
     double m=nearbyint(red), b=nearbyint(black), k=nearbyint(n);
     if(!(hyper_whole(m,b,k))) return r;
