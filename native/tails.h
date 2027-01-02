@@ -84,7 +84,12 @@ static int nbinom_bisect(double p,double size,double second,int by_mu,int lower,
 }
 /* For a vanishing prob, X * prob / (1 - prob) is a gamma variable to double
  * precision. */
+/* A distribution narrower than the spacing of doubles around its mean has
+ * every quantile there; R's search need not end for it. */
+static int inside(double p,int logp) { return logp ? p<0 && isfinite(p) : p>0 && p<1; }
 static double rk_qnbinom(double p,double size,double prob,int lower,int logp) {
+    if(prob>0 && prob<1 && isfinite(size) && size*(1-prob)>1e40 && inside(p,logp))
+        return size*((1-prob)/prob);
     if(prob>0 && prob<1e-17 && size>0 && isfinite(size)) {
         double y=qgamma(p,size,1,lower,logp)/prob;
         if(y>1e20) return y;
@@ -94,6 +99,7 @@ static double rk_qnbinom(double p,double size,double prob,int lower,int logp) {
     return qnbinom(p,size,prob,lower,logp);
 }
 static double rk_qnbinom_mu(double p,double size,double mu,int lower,int logp) {
+    if(size>1e40 && mu>1e40 && isfinite(size) && isfinite(mu) && inside(p,logp)) return mu;
     if(size>0 && isfinite(size) && isfinite(mu) && size/(size+mu)<1e-17) {
         double y=qgamma(p,size,1,lower,logp)*(mu/size);
         if(y>1e20) return y;
