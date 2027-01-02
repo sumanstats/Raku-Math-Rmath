@@ -20,32 +20,51 @@ static double normal_mass(double z,double w) {
     if(z-w>0) return (erfc((z-w)*M_SQRT1_2)-erfc(z*M_SQRT1_2))/2;
     return normal_cdf(z)-normal_cdf(z-w);
 }
+/* The integrand of range_tail() at z. */
+static double range_term(double z,double w,double k,int upper) {
+    if(upper) {
+        double a=normal_cdf(z), ratio=a>0 ? normal_cdf(z-w)/a : 1;
+        /* ln a from its complement near 1, so that k does not multiply
+         * a rounding error. */
+        double all=exp((k-1)*(a>0.5 ? log1p(-normal_cdf(-z)) : log(a)));
+        return normal_pdf(z)*all*(ratio<1 ? -expm1((k-1)*log1p(-ratio)) : 1);
+    }
+    double mass=normal_mass(z,w);
+    double ln=mass>0.5 ? log1p(-(normal_cdf(-z)+normal_cdf(z-w))) : log(mass);
+    return mass>0 ? normal_pdf(z)*exp((k-1)*ln) : 0;
+}
 /* The range of k standard normals: P(range > w) if upper, else P(range <= w). */
 static double range_tail(double w,double k,int upper) {
     /* The integrand is about 1 / sqrt(2 ln k) wide. */
     double mode=sqrt(2*log(k)), h=fmin(0.125,0.5/sqrt(fmin(k,upper ? 1000 : 2e4))), from, to, sum=0;
     if(upper) { from=fmin(w/2,0)-9; to=fmax(w/2,mode)+10; }
     else { from=-10; to=fmin(w,2*mode+10)+10; }
-    for(double i=floor(from/h);i<=to/h;i++) {
-        double z=i*h, term;
-        if(upper) {
-            double a=normal_cdf(z), ratio=a>0 ? normal_cdf(z-w)/a : 1;
-            /* ln a from its complement near 1, so that k does not multiply
-             * a rounding error. */
-            double all=exp((k-1)*(a>0.5 ? log1p(-normal_cdf(-z)) : log(a)));
-            term=normal_pdf(z)*all*(ratio<1 ? -expm1((k-1)*log1p(-ratio)) : 1);
-        } else {
-            double mass=normal_mass(z,w);
-            double ln=mass>0.5 ? log1p(-(normal_cdf(-z)+normal_cdf(z-w))) : log(mass);
-            term=mass>0 ? normal_pdf(z)*exp((k-1)*ln) : 0;
+    double first=floor(from/h), last=floor(to/h);
+    if(last-first>600) {
+        /* Most of that is negligible: the integrand has one peak, so a coarse
+         * pass finds where it is not, leaving a margin of one coarse step. */
+        double low=last, high=first, top=0, value[700];
+        double stride=ceil((last-first)/640);
+        int n=0;
+        for(double i=first;i<=last && n<700;i+=stride,n++) {
+            value[n]=range_term(i*h,w,k,upper);
+            top=fmax(top,value[n]);
         }
-        sum+=term;
+        for(int m=0;m<n;m++) if(value[m]>1e-20*top) {
+            low=fmin(low,first+m*stride); high=fmax(high,first+m*stride);
+        }
+        if(top>0) { first=fmax(first,low-stride); last=fmin(last,high+stride); }
     }
+    for(double i=first;i<=last;i++) sum+=range_term(i*h,w,k,upper);
     return k*h*sum;
 }
 /* The same for the largest of `groups` independent ranges. */
 static double ranges_tail(double w,double k,double groups,int upper) {
     if(!(w>0)) return upper;
+    /* Certainly 1 to double precision: the range can only exceed so small a
+     * w, and cannot exceed so large a one. */
+    if(upper && w<1 && (k-1)*log(0.8*w)+log(k)<-40) return 1;
+    if(!upper && w*w/4>2*log(k)+log(groups)+40) return 1;
     if(upper) {
         if(w>80) return 0;
         double one=range_tail(w,k,1);

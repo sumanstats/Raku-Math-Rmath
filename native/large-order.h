@@ -57,9 +57,15 @@ static void debye_oscillating(double cot,double nu,double *p,double *q) {
         /* value is the sum of u[i] (-cot^2)^((i-k)/2); restore cot^k. */
         value*=pow(cot,k);
         scale/=nu;
-        double term=(k/2%2 ? -1 : 1)*value*scale;
+        double size=value*scale;
+        if(cot>1e3) {                        /* cot^(3k) would overflow */
+            value=0;
+            for(int i=k;i<=3*k;i+=2) value=value/(-cot*cot)+u[i];
+            size=value*pow(-cot*cot*cot/nu,k);
+        }
+        double term=(k/2%2 ? -1 : 1)*size;
         if(k%2) *q+=term; else *p+=term;
-        if(fabs(value*scale)<1e-18) break;
+        if(fabs(size)<1e-18) break;
     }
 }
 /* x above nu, outside the transition: the oscillating expansion. The phase is
@@ -83,10 +89,11 @@ static void large_order_beyond(double x,double nu,double *j,double *y) {
     *y=amplitude*(phase_sin*p-phase_cos*q);
 }
 static int large_order_covers(double x,double nu) {
-    return nu>=1e7 && nu<1e17 && x>=0 && isfinite(x);
+    return (nu>=1e7 && isfinite(nu) && x>=0 && isfinite(x)) || exact_covers(x,nu);
 }
 static void large_order(double x,double nu,double *j,double *y) {
     if(x<=1e-290) { *j=0; *y=-INFINITY; return; }
+    int exact=exact_covers(x,nu);
     double cube=cbrt(nu), a=cbrt(2.0)*((nu-x)/cube);
     if(fabs(a)<9.5) {
         double w=(nu-x)/nu;
@@ -98,7 +105,10 @@ static void large_order(double x,double nu,double *j,double *y) {
         *j=first*ai+second*aid;
         *y=-(first*bi+second*bid);
     } else if(x>nu) {
-        large_order_beyond(x,nu,j,y);
+        if(exact) oscillating_exact(x,nu,j,y); else large_order_beyond(x,nu,j,y);
+    } else if(exact) {
+        *j=debye_exact(DEBYE_J,x,nu,0);
+        *y=debye_exact(DEBYE_Y,x,nu,0);
     } else {
         *j=debye(DEBYE_J,x,nu,0);
         *y=debye(DEBYE_Y,x,nu,0);

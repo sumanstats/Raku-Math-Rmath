@@ -155,10 +155,10 @@ subtest 'sinpi, cospi and tanpi near their zeros and poles' => {
 {
     # Mathlib warnings belong on standard error, never in the program's output.
     my $lib = $?FILE.IO.parent.parent.add('lib').absolute;
-    my $code = 'use Math::Rmath; besselJ(1e308, :nu(1)); besselJ(1e20, :nu(1e17)); psigamma(1, :deriv(200)); print "clean"';
+    my $code = 'use Math::Rmath; besselJ(1e308, :nu(1)); choose(5, :k(1.5)); psigamma(1, :deriv(200)); print "clean"';
     my $run = run $*EXECUTABLE.absolute, "-I$lib", '-e', $code, :out, :err;
     is $run.out.slurp(:close), 'clean', 'numerical warnings do not reach standard output';
-    ok $run.err.slurp(:close).contains('bessel'), 'numerical warnings are still reported';
+    ok $run.err.slurp(:close).contains('must be integer'), 'numerical warnings are still reported';
 }
 {
     # These must return promptly instead of iterating without end.

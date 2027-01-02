@@ -21,11 +21,15 @@ static double gauss_panel(Integrand *g,double a,double b) {
     g->budget-=16;
     return sum*half;
 }
-static double adapt(Integrand *g,double a,double b,double whole,int depth) {
+static double adapt(Integrand *g,double a,double b,double whole,int depth,double before) {
     double m=(a+b)/2, left=gauss_panel(g,a,m), right=gauss_panel(g,m,b), both=left+right;
-    if(fabs(both-whole)<=fmax(g->floor,g->noise*both) || depth>40 || g->budget<0 || !(m>a && m<b))
+    double change=fabs(both-whole);
+    /* Halving shrinks the error of a smooth integrand enormously. A small
+     * error that no longer shrinks is rounding noise in the integrand. */
+    int noise=depth>3 && change<=1e-6*both && change>before/16;
+    if(change<=fmax(g->floor,g->noise*both) || noise || depth>40 || g->budget<0 || !(m>a && m<b))
         return both;
-    return adapt(g,a,m,left,depth+1)+adapt(g,m,b,right,depth+1);
+    return adapt(g,a,m,left,depth+1,change)+adapt(g,m,b,right,depth+1,change);
 }
 static int ascending(const void *a,const void *b) {
     double x=*(const double*)a, y=*(const double*)b;
@@ -80,7 +84,7 @@ static double log_integral(LogFunction f,const void *context,double *point,int n
     g.noise=fmax(2e-14,8*DBL_EPSILON*fabs(g.top));
     double sum=0;
     for(int i=1;i<n;i++)
-        if(point[i]>point[i-1]) sum+=adapt(&g,point[i-1],point[i],whole[i],0);
+        if(point[i]>point[i-1]) sum+=adapt(&g,point[i-1],point[i],whole[i],0,INFINITY);
     return g.top+log(sum);
 }
 static const double spread[]={0,1,2,3,4,6,8,11,15,20,28,40};
@@ -185,11 +189,13 @@ static double beta_term(double u,const void *context) {
     const BetaInt *s=context;
     dd at=two_sum(s->mean,u*s->sd);
     if(!(at.hi>0)) return -INFINITY;
-    double density=chi_root(at.hi,s->chi.df,s->chi.ncp)>=1e5 ? chi_log_density(at,&s->chi).hi
+    double density=chi_root(at.hi,s->chi.df,s->chi.ncp)>=2e4 ? chi_log_density(at,&s->chi).hi
                    : dnchisq(at.hi,s->chi.df,s->chi.ncp,1);
     double half=s->c*at.hi/2;
     if(s->lower<0)                                  /* the density in y */
         return density+dgamma(half,s->b,1,1)-M_LN2+log(at.hi)-2*s->logx;
+    if(s->b>=1e6 && half>0 && isfinite(half))      /* smooth, where R's is not */
+        return density+gamma_huge_log(two_prod(s->c/2,at.hi),s->b,!s->lower);
     return density+pgamma(half,s->b,1,!s->lower,1);
 }
 /* A huge ncp, or shapes beyond what Mathlib can search. */

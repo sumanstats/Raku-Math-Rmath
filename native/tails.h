@@ -58,6 +58,9 @@ static int nbinom_bisect(double p,double size,double second,int by_mu,int lower,
     if(!(size>0 && isfinite(size) && second>0 && (by_mu ? isfinite(second) : second<1))) return 0;
     if(logp ? !(p<0 && p>-INFINITY) : !(p>0 && p<1)) return 0;
     double e=DBL_EPSILON;
+    /* Near 1 the distribution function is flat to rounding; the other tail,
+     * with 1 - p exact, still tells the quantiles apart. */
+    if(!logp && p>0.5) { p=1-p; lower=!lower; }
     if(logp) p*=lower && p>-DBL_MAX ? 1+2*e : 1-2*e;
     else if(lower) p*=1-8*e;
     else if(1-p>32*e) p*=1+8*e;
@@ -281,7 +284,7 @@ static double nbeta_log(double y,double w,double a,double b,double ncp,int lower
     double limit;
     if(beta_lopsided(y,w,a,b,ncp,lower,&limit)) return fmin(0,limit);
     if(beta_huge(a,b,w/y,ncp)) return fmin(0,beta_huge_log(a,b,w/y,ncp,lower));
-    if(!nbeta_near(y,a,b,ncp)) return pnbeta(y,a,b,ncp,lower,1);
+    if(!nbeta_near(y,a,b,ncp)) return fmin(0,beta_huge_log(a,b,w/y,ncp,lower));
     Mixture m={ncp/2,y,w,a,b,0,1,lower};
     double r=mixture_sum(&m);
     return r>0 ? 0 : r;
@@ -320,10 +323,7 @@ static double nbeta_logit_quantile(double p,double a,double b,double ncp,int low
         if(y>0 && isfinite(y)) { lo=log(mean/y)-width; hi=log(mean/y)+width; }
     }
     /* f increases with u for either tail. */
-    /* Far outside, where shapes are huge, only the side of the root matters. */
-#define F(u) ((lower ? 1 : -1)*((nbeta_near(logistic(u),a,b,ncp) \
-    ? nbeta_log(logistic(u),logistic(-(u)),a,b,ncp,lower) \
-    : (logistic(u)<(a+ncp/2)/(a+ncp/2+b))==(lower!=0) ? -DBL_MAX/4 : 0)-direct))
+#define F(u) ((lower ? 1 : -1)*(nbeta_log(logistic(u),logistic(-(u)),a,b,ncp,lower)-direct))
     double flo=F(lo),fhi=F(hi);
     double grow=hi-lo;
     /* Beyond these the quantile is not representable: return the end. */

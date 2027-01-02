@@ -54,6 +54,8 @@ static dd sinpi_dd(dd r) {
     return sum;
 }
 
+#include "exact.h"
+
 /* ---- Gamma ------------------------------------------------------------ */
 
 /* The series part of Stirling's formula: B_2k / (2k (2k-1) z^(2k-1)). */
@@ -153,8 +155,6 @@ static dd choose_product(double n,double k,int *exponent) {
 static int choose_parts(double n,double k,dd *logarithm,double *value,int *sign) {
     if(!isfinite(n) || !isfinite(k)) return 0;
     k=nearbyint(k);
-    /* n within 1e-9 of an integer counts as that integer. */
-    if(fabs(n-nearbyint(n))<=1e-9) n=nearbyint(n);
     int integer=n==nearbyint(n);
     if(k<0 || (integer && n>=0 && n<k)) { *value=0; *sign=1; *logarithm=dd_of(-INFINITY); return 1; }
     if(integer && n>=0 && n-k<k) k=n-k;
@@ -170,24 +170,7 @@ static int choose_parts(double n,double k,dd *logarithm,double *value,int *sign)
         *logarithm=add(ln_dd(m),mul(DD_LN2,dd_of(e)));
         return 1;
     }
-    if(!(fabs(n)<1e15 && k<1e15)) return 0;
-    dd lb;
-    *sign=1;
-    if(n<0) {
-        /* C(n, k) = (-1)^k C(k - n - 1, k) */
-        lb=lbeta_dd(-n,k+1);
-        *logarithm=neg(add(ln_dd(two_sum(k,-n)),lb));
-        if(fmod(k,2)!=0) *sign=-1;
-    } else if(n-k+1>0) {
-        lb=lbeta_dd(n-k+1,k+1);
-        *logarithm=neg(add(ln_dd(two_sum(n,1)),lb));
-    } else {
-        /* By reflection: |C(n, k)| = |sin(pi n)| B(k - n, n + 1) / pi. */
-        lb=lbeta_dd(k-n,n+1);
-        *logarithm=add(sub(ln_dd(dd_of(fabs(rk_sinpi(n)))),ln_dd(DD_PI)),lb);
-        if(fmod(k-floor(n)-1,2)!=0) *sign=-1;
-    }
-    if(!isfinite(lb.hi)) return 0;
+    *logarithm=choose_exact(n,k,sign);
     *value=exp_dd(*logarithm).hi;
     return 1;
 }
@@ -200,7 +183,7 @@ static double rk_choose(double n,double k) {
     if(!choose_parts(n,k,&l,&v,&sign)) return choose(n,k);
     warn_rounded(k);
     /* An integer n has an integer coefficient. */
-    if(fabs(n-nearbyint(n))<=1e-9 && v<0x1p62) v=nearbyint(v);
+    if(n==nearbyint(n) && v<0x1p62) v=nearbyint(v);
     return sign*v;
 }
 static double rk_lchoose(double n,double k) {
@@ -357,6 +340,138 @@ static double rk_psigamma(double x,double deriv) {
     return polygamma((int)n,x);
 }
 
+/* ---- Logistic and log-normal quantiles that cancel --------------------- */
+
+/* e^x - 1 without cancellation near 0. */
+static dd expm1_dd(dd x) {
+    if(fabs(x.hi)>0.01) return sub(exp_dd(x),dd_of(1));
+    dd term=x, sum=x;
+    for(int k=2;k<=16;k++) { term=divide_by(mul(term,x),k); sum=add(sum,term); }
+    return sum;
+}
+/* ln of the probability and of its complement, for p as given to a quantile. */
+static void both_logs(double p,int logp,dd *given,dd *other) {
+    if(!logp) { *given=ln_dd(dd_of(p)); *other=log1p_dd(dd_of(-p)); return; }
+    *given=dd_of(p);
+    *other=p>-DD_LN2.hi ? ln_dd(neg(expm1_dd(dd_of(p)))) : log1p_dd(neg(exp_dd(dd_of(p))));
+}
+/* location + scale ln(p / (1 - p)) loses its digits where the two cancel. */
+static double rk_qlogis(double p,double location,double scale,int lower,int logp) {
+    double r=qlogis(p,location,scale,lower,logp);
+    if(!(isfinite(r) && location!=0 && isfinite(location) && scale>0 && isfinite(scale) &&
+         fabs(r)<0.1*fabs(location))) return r;
+    dd given,other;
+    both_logs(p,logp,&given,&other);
+    /* Near one half, 2p - 1 is exact. */
+    dd logit=!logp && p>0.25 && p<0.75 ? log1p_dd(divide(dd_of(2*p-1),two_sum(1,-p)))
+                                       : sub(given,other);
+    if(!lower) logit=neg(logit);
+    return add(dd_of(location),mul(dd_of(scale),logit)).hi;
+}
+/* ln P(Z <= -z) for z >= 0, and the ratio of that tail to the density. */
+static dd log_normal_tail(double z,double *mills) {
+    dd square=two_prod(z,z);
+    dd log_density=sub(neg(scale2(square,-1)),DD_HALF_LN_2PI);
+    if(z<4) {
+        /* 1/2 - density * sum of z^(2n+1) / (2n+1)!! */
+        dd term=dd_of(z), sum=term;
+        for(int n=1;n<200 && term.hi>1e-34*sum.hi;n++) {
+            term=divide_by(mul(term,square),2*n+1);
+            sum=add(sum,term);
+        }
+        dd tail=sub(dd_of(0.5),mul(exp_dd(log_density),sum));
+        dd l=ln_dd(tail);
+        *mills=exp(l.hi-log_density.hi);
+        return l;
+    }
+    /* The continued fraction of Mills' ratio. */
+    dd f=dd_of(z);
+    for(int n=300;n>0;n--) f=add(dd_of(z),divide(dd_of(n),f));
+    *mills=1/f.hi;
+    return sub(log_density,ln_dd(f));
+}
+/* exp(meanlog + sdlog z) magnifies the error of z by sdlog, and the two terms
+ * can cancel: one Newton step in double-double gives z 30 digits. */
+static double rk_qlnorm(double p,double meanlog,double sdlog,int lower,int logp) {
+    double r=qlnorm(p,meanlog,sdlog,lower,logp);
+    if(!(isfinite(meanlog) && sdlog>0 && isfinite(sdlog) && (logp ? p<0 && isfinite(p) : p>0 && p<1)))
+        return r;
+    double z=qnorm(p,0,1,lower,logp);
+    if(!(fabs(meanlog)+fabs(sdlog*z)>4 && fabs(z)<1e100 && fabs(meanlog+sdlog*z)<800)) return r;
+    dd given,other;
+    both_logs(p,logp,&given,&other);
+    int below=z<0;                          /* which tail is the smaller one */
+    dd target=(below==(lower!=0)) ? given : other;
+    double mills, size=fabs(z);
+    dd tail=log_normal_tail(size,&mills);
+    /* The tail falls as |z| grows. */
+    dd exact=two_sum(size,sub(tail,target).hi*mills);
+    if(below) exact=neg(exact);
+    return exp_dd(add(dd_of(meanlog),mul(dd_of(sdlog),exact))).hi;
+}
+
+/* ---- The gamma distribution with a huge shape -------------------------- */
+
+/* Temme's uniform expansion: with mu = x / shape - 1 and eta^2 / 2 =
+ * mu - ln(1 + mu), a tail is the normal density at eta sqrt(shape) times
+ * Mills' ratio corrected by (1 / mu - 1 / eta) / sqrt(shape). Further terms
+ * are below rounding for a shape of 1e6 and more. */
+static double gamma_huge_log(dd x,double shape,int lower) {
+    dd mu=divide(sub(x,dd_of(shape)),dd_of(shape));
+    if(!(mu.hi>-1)) return lower ? -INFINITY : 0;
+    dd half=sub(mu,log1p_dd(mu));                          /* eta^2 / 2 */
+    if(mu.hi!=0 && fabs(mu.hi)<1e-7) {
+        dd square=mul(mu,mu);                               /* for tiny mu */
+        half=add(scale2(square,-1),mul(mul(square,mu),dd_of(-1.0/3+mu.hi/4)));
+    }
+    dd exponent=mul(half,dd_of(shape));
+    if(mu.hi==0) half=exponent=dd_of(0);
+    double w=sqrt(2*fmax(0,exponent.hi)), c0=-1.0/3;
+    if(fabs(mu.hi)>1e-6) {
+        dd eta=sqrt_dd(scale2(half,1));
+        if(mu.hi<0) eta=neg(eta);
+        c0=sub(divide(dd_of(1),mu),divide(dd_of(1),eta)).hi;
+    }
+    /* The next term, (1 / eta^3 - 1 / mu^3 - 1 / mu^2 - 1 / (12 mu)) / shape. */
+    double c1=-1.0/540;
+    if(fabs(mu.hi)>1e-3) {
+        dd eta=sqrt_dd(scale2(half,1));
+        if(mu.hi<0) eta=neg(eta);
+        dd inverse=divide(dd_of(1),mu), other=divide(dd_of(1),eta);
+        dd series=add(mul(inverse,add(inverse,dd_of(1))),dd_of(1.0/12));
+        c1=sub(mul(other,mul(other,other)),mul(inverse,series)).hi;
+    }
+    c0+=c1/shape;
+    int above=mu.hi>0, small=above!=(lower!=0);   /* is this the tail beyond x? */
+    double mills;
+    if(w<4) log_normal_tail(w,&mills);
+    else { double f=w; for(int n=300;n>0;n--) f=w+n/f; mills=1/f; }
+    double corrected=mills+(above ? c0 : -c0)/sqrt(shape);
+    double tail=-exponent.hi-DD_HALF_LN_2PI.hi+log(corrected);
+    if(small) return tail;
+    return tail>-DD_LN2.hi ? log(-expm1(tail)) : log1p(-exp(tail));
+}
+static int gamma_huge_covers(double x,double shape) {
+    return shape>=1e6 && shape<1e300 && x>0 && isfinite(x);
+}
+static double from_log_p(double l,int logp) { return logp ? l : exp(l); }
+static double rk_pgamma(double x,double shape,double scale,int lower,int logp) {
+    if(!(gamma_huge_covers(x,shape) && scale>0 && isfinite(scale) && x/scale<1e300))
+        return pgamma(x,shape,scale,lower,logp);
+    return from_log_p(gamma_huge_log(divide(dd_of(x),dd_of(scale)),shape,lower),logp);
+}
+static double rk_pchisq(double x,double df,int lower,int logp) {
+    if(!gamma_huge_covers(x,df/2)) return pchisq(x,df,lower,logp);
+    return from_log_p(gamma_huge_log(dd_of(x/2),df/2,lower),logp);
+}
+/* P(N <= k) for a Poisson variable is the upper gamma tail at lambda. */
+static double rk_ppois(double q,double lambda,int lower,int logp) {
+    double shape=floor(q+1e-7)+1;
+    if(!(isfinite(q) && q>=0 && shape<1e15 && gamma_huge_covers(lambda,shape)))
+        return ppois(q,lambda,lower,logp);
+    return from_log_p(gamma_huge_log(dd_of(lambda),shape,!lower),logp);
+}
+
 /* ---- Powers ----------------------------------------------------------- */
 
 static double rk_pow1p(double x,double y) {
@@ -439,15 +554,20 @@ static double debye_sum(double t,double nu,int sign) {
             next[i+1]+=u[i]*(0.5*i+0.125/(i+1));
             next[i+3]-=u[i]*(0.5*i+0.625/(i+3));
         }
-        double value=0;
+        double value=0, term;
         for(int i=3*k;i>=0;i--) { u[i]=next[i]; value=value*t+next[i]; }
         scale*=sign/nu;
-        sum+=value*scale;
-        if(fabs(value*scale)<1e-18) break;
+        term=value*scale;
+        if(t>1e3) {                          /* t^(3k) would overflow */
+            value=0;
+            for(int i=0;i<=3*k;i++) value=value/t+next[i];
+            term=value*pow(sign*t*t*t/nu,k);
+        }
+        sum+=term;
+        if(fabs(term)<1e-18) break;
     }
     return sum;
 }
-enum { DEBYE_I, DEBYE_K, DEBYE_J, DEBYE_Y };
 /* I_nu(x), K_nu(x), or J_nu(x) and Y_nu(x) for x < nu; with shift = -x or x added to the
  * exponent for the scaled forms. */
 static double debye(int kind,double x,double nu,double shift) {
@@ -463,9 +583,11 @@ static double debye(int kind,double x,double nu,double shift) {
     l=add(add(l,dd_of(shift)),ln_dd(dd_of(factor*sum)));
     return (kind==DEBYE_Y ? -1 : 1)*exp_dd(l).hi;
 }
-/* Orders beyond the expansions, with x far below them: J and I are 0, Y and K
- * infinite to any precision. */
-static int order_overwhelms(double x,double nu) { return nu>=1e17 && isfinite(nu) && x>0 && x<nu/2; }
+/* Orders or arguments too large for double-double: see exact.h. */
+static int exact_covers(double x,double nu) {
+    return isfinite(x) && isfinite(nu) && x>0 &&
+           (nu>=1e17 || (nu>=1e7 && x>=1e17) || (nu>=100 && x>=1e17 && nu*nu>=30*x));
+}
 static int debye_covers(double x,double nu) {
     return nu>=100 && nu<1e17 && x>1e-290 && x<(nu<1e7 ? 1e15 : 1e17);
 }
@@ -475,17 +597,23 @@ static int debye_covers(double x,double nu) {
  * C_(k+1) = 2 k C_k / x - C_(k-1), carried in double-double from the orders
  * mu and mu + 1, 0 <= mu < 1. It is stable upwards for Y, and for J below x.
  * Above x, J is recurred downwards from far beyond nu and then normalised. */
-static void bessel_start(double x,double mu,double *j0,double *y0,double *j1,double *y1) {
-    if(x>=1000) { hankel(x,mu,j0,y0); hankel(x,mu+1,j1,y1); return; }
+static void bessel_start(double x,double mu,int exact,dd *j0,dd *y0,dd *j1,dd *y1) {
+    if(exact) { hankel_exact(x,mu,j0,y0); hankel_exact(x,mu+1,j1,y1); return; }
+    if(x>=1000) {
+        double a,b,c,d;
+        hankel(x,mu,&a,&b); hankel(x,mu+1,&c,&d);
+        *j0=dd_of(a); *y0=dd_of(b); *j1=dd_of(c); *y1=dd_of(d); return;
+    }
     /* Below 1000 only Y is recurred, so J is not needed. */
-    *j0=*j1=0;
-    *y0=bessel_y(x,mu); *y1=bessel_y(x,mu+1);
+    *j0=*j1=dd_of(0);
+    *y0=dd_of(bessel_y(x,mu)); *y1=dd_of(bessel_y(x,mu+1));
 }
-static double bessel_y_up(double x,double nu) {
-    double n=floor(nu), mu=nu-n, j0,y0,j1,y1;
-    bessel_start(x,mu,&j0,&y0,&j1,&y1);
-    dd step=divide(dd_of(2),dd_of(x)), before=dd_of(y0), now=dd_of(y1);
-    if(n==0) return y0;
+static double bessel_y_up(double x,double nu,int exact) {
+    double n=floor(nu), mu=nu-n;
+    dd j0,y0,j1,y1;
+    bessel_start(x,mu,exact,&j0,&y0,&j1,&y1);
+    dd step=divide(dd_of(2),dd_of(x)), before=y0, now=y1;
+    if(n==0) return y0.hi;
     int exponent=0;
     for(int k=1;k<(int)n;k++) {
         dd next=sub(mul(mul(step,two_sum(mu,k)),now),before);
@@ -496,13 +624,14 @@ static double bessel_y_up(double x,double nu) {
     }
     return ldexp(now.hi,exponent);
 }
-static double bessel_j_large(double x,double nu) {
-    double n=floor(nu), mu=nu-n, j0,y0,j1,y1;
-    bessel_start(x,mu,&j0,&y0,&j1,&y1);
+static double bessel_j_large(double x,double nu,int exact) {
+    double n=floor(nu), mu=nu-n;
+    dd j0,y0,j1,y1;
+    bessel_start(x,mu,exact,&j0,&y0,&j1,&y1);
     dd step=divide(dd_of(2),dd_of(x));
     if(nu<x) {
-        dd before=dd_of(j0), now=dd_of(j1);
-        if(n==0) return j0;
+        dd before=j0, now=j1;
+        if(n==0) return j0.hi;
         for(int k=1;k<(int)n;k++) {
             dd next=sub(mul(mul(step,two_sum(mu,k)),now),before);
             before=now; now=next;
@@ -521,7 +650,7 @@ static double bessel_j_large(double x,double nu) {
             if(k-1==(int)n) { wanted=now; exponent+=600; }
         }
     }
-    dd scale=fabs(j0)>=fabs(j1) ? divide(dd_of(j0),now) : divide(dd_of(j1),above);
+    dd scale=fabs(j0.hi)>=fabs(j1.hi) ? divide(j0,now) : divide(j1,above);
     dd value=mul(wanted,scale);
     return ldexp(value.hi,exponent);
 }
@@ -529,6 +658,44 @@ static double bessel_j_large(double x,double nu) {
  * the asymptotic expansion covers all these orders. */
 static int recurrence_covers(double x,double nu) {
     return x>=1000 && x<1e12 && fabs(nu)<1e7;
+}
+/* A value far below the size of the oscillation has lost its leading digits:
+ * compute it again in higher precision. */
+static int near_zero(double r,double x,double nu) {
+    return isfinite(r) && x>0.3 && isfinite(x) && fabs(r)<0.02/sqrt(x) && fabs(nu)<1e7;
+}
+static double recurred(double x,double nu,int second,int exact);
+static double exact_besselJ(double x,double nu,double r) {
+    if(nu<0 && nu==floor(nu)) {
+        if(!near_zero(r,x,nu)) return r;
+        int odd=fmod(nu,2)!=0;
+        double v=exact_besselJ(x,-nu,odd ? -r : r);
+        return odd ? -v : v;
+    }
+    if((nu>0 && x<nu) || !near_zero(r,x,nu)) return r;   /* no zeros below nu */
+    if(x<=800) return fabs(nu)<=1000 ? series_j(x,nu).hi : r;
+    if(nu*nu<30*x) { dd j,y; hankel_exact(x,nu,&j,&y); return j.hi; }
+    return nu>0 && x<1e12 ? recurred(x,nu,0,1) : r;
+}
+static double exact_besselY(double x,double nu,double r) {
+    if(!near_zero(r,x,nu)) return r;
+    if(x<=800) {
+        if(fabs(nu)>1000) return r;
+        if(nu==floor(nu)) {
+            double v=series_y_integer(x,(int)fabs(nu));
+            return nu<0 && fmod(nu,2)!=0 ? -v : v;
+        }
+        /* Y_v = (J_v cos(v pi) - J_-v) / sin(v pi) */
+        dd whole=dd_of(nearbyint(nu)), part=sub(dd_of(nu),whole);
+        dd s=sinpi_dd(part), c=sinpi_dd(sub(dd_of(0.5),dd_of(fabs(part.hi))));
+        if(fmod(whole.hi,2)!=0) { s=neg(s); c=neg(c); }
+        return divide(sub(mul(series_j(x,nu),c),series_j(x,-nu)),s).hi;
+    }
+    if(nu*nu<30*x) { dd j,y; hankel_exact(x,nu,&j,&y); return y.hi; }
+    return nu>0 && x<1e12 ? recurred(x,nu,1,1) : r;
+}
+static double recurred(double x,double nu,int second,int exact) {
+    return second ? bessel_y_up(x,nu,exact) : bessel_j_large(x,nu,exact);
 }
 /* J and Y of negative large order by reflection. */
 static double large_reflected(double x,double nu,int second) {
@@ -538,43 +705,43 @@ static double large_reflected(double x,double nu,int second) {
     if(s!=0) r+=second ? s*j : -s*y;
     return r;
 }
-static double rk_besselJ(double x,double nu) {
+static double plain_besselJ(double x,double nu) {
     if(x==INFINITY && fabs(nu)>=1e7 && isfinite(nu)) return 0;
-    if(order_overwhelms(x,nu)) return 0;
     if(bessel_tiny_covers(x,nu)) return bessel_tiny(x,nu,-1);
     if(hankel_covers(x,nu)) { double j,y; hankel(x,nu,&j,&y); return j; }
     if(large_order_covers(x,nu)) { double j,y; large_order(x,nu,&j,&y); return j; }
     if(large_order_covers(x,-nu)) return large_reflected(x,nu,0);
     if(debye_covers(x,nu) && x<0.5*nu) return debye(DEBYE_J,x,nu,0);
     if(recurrence_covers(x,nu)) {
-        if(nu>=0) return bessel_j_large(x,nu);
+        if(nu>=0) return bessel_j_large(x,nu,0);
         /* J_-v = cos(v pi) J_v - sin(v pi) Y_v */
         double c=rk_cospi(nu), s=rk_sinpi(-nu), r=0;
-        if(c!=0) r+=c*bessel_j_large(x,-nu);
-        if(s!=0) r-=s*bessel_y_up(x,-nu);
+        if(c!=0) r+=c*bessel_j_large(x,-nu,0);
+        if(s!=0) r-=s*bessel_y_up(x,-nu,0);
         return r;
     }
     double r=bessel_j(x,nu);
     if(r==0 && x>0 && x<1 && nu>0 && nu<170) return bessel_tiny(x,nu,-1);
     return r;
 }
-static double rk_besselY(double x,double nu) {
+static double plain_besselY(double x,double nu) {
     if(x==INFINITY && fabs(nu)>=1e7 && isfinite(nu)) return 0;
-    if(order_overwhelms(x,nu)) return -INFINITY;
     if(hankel_covers(x,nu)) { double j,y; hankel(x,nu,&j,&y); return y; }
     if(large_order_covers(x,nu)) { double j,y; large_order(x,nu,&j,&y); return y; }
     if(large_order_covers(x,-nu)) return large_reflected(x,nu,1);
     if(nu>=0 && (recurrence_covers(x,nu) || (nu>=100 && nu<1e7 && x>=2 && x<1000)))
-        return bessel_y_up(x,nu);
+        return bessel_y_up(x,nu,0);
     if(nu<0 && recurrence_covers(x,nu)) {
         /* Y_-v = sin(v pi) J_v + cos(v pi) Y_v */
         double c=rk_cospi(nu), s=rk_sinpi(-nu), r=0;
-        if(s!=0) r+=s*bessel_j_large(x,-nu);
-        if(c!=0) r+=c*bessel_y_up(x,-nu);
+        if(s!=0) r+=s*bessel_j_large(x,-nu,0);
+        if(c!=0) r+=c*bessel_y_up(x,-nu,0);
         return r;
     }
     return bessel_y(x,nu);
 }
+static double rk_besselJ(double x,double nu) { return exact_besselJ(x,nu,plain_besselJ(x,nu)); }
+static double rk_besselY(double x,double nu) { return exact_besselY(x,nu,plain_besselY(x,nu)); }
 /* e^-x I_nu(x); the part that differs for -nu is of order e^-2x. */
 static double hankel_i(double x,double nu) {
     dd term={1,0}, sum={1,0};
@@ -603,7 +770,8 @@ static double bessel_i_series(double x,double nu,int scaled) {
     return exp_dd(l).hi;
 }
 static double rk_besselI(double x,double nu,double expo) {
-    if(order_overwhelms(x,nu) && (expo==1 || expo==2)) return 0;
+    if((expo==1 || expo==2) && exact_covers(x,fabs(nu)) && (nu>0 || nu==floor(nu)))
+        return debye_exact(DEBYE_I,x,fabs(nu),expo==2 ? -x : 0);
     /* I_-n = I_n for integers. Otherwise they differ by a multiple of K_n,
      * which is negligible while nu^2 < x. */
     double order=nu<0 && (nu==floor(nu) || nu*nu<x || (x>=40 && x>=-nu)) ? -nu : nu;
@@ -627,7 +795,8 @@ static double rk_besselI(double x,double nu,double expo) {
     return r;
 }
 static double rk_besselK(double x,double nu,double expo) {
-    if(order_overwhelms(x,fabs(nu)) && (expo==1 || expo==2)) return INFINITY;
+    if((expo==1 || expo==2) && exact_covers(x,fabs(nu)))
+        return debye_exact(DEBYE_K,x,fabs(nu),expo==2 ? x : 0);
     if(debye_covers(x,fabs(nu)) && (expo==1 || expo==2))
         return debye(DEBYE_K,x,fabs(nu),expo==2 ? x : 0);
     return bessel_k(x,nu,expo);
