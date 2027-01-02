@@ -78,6 +78,7 @@ Every numerical change needs cases for:
 | `noncentral.h` | noncentral integrals for extreme parameters |
 | `tukey.h` | studentized range |
 | `large-order.h` | Bessel J and Y of enormous order |
+| `exact.h`, `mp.h` | 1280-bit paths: enormous orders, zeros, huge `choose` |
 | `accurate-pow.c` | correctly rounded power |
 
 See also `CONTRIBUTION.md` (layout, release checklist) and `DESIGN.md`.

@@ -59,9 +59,6 @@ checked less tightly (up to 1e-7). Mathematica was not used.
 The reference cases are a sample of tails and extreme parameters, not a proof
 of accuracy over the whole domain. Random number generators are not covered.
 
-Next to a zero of `besselJ`, `qlogis`, `lgamma` and `digamma` the module, like
-R, keeps a small absolute error but few correct relative digits.
-
 The module does not follow R where R is inaccurate at extremes. The
 replacements are in `native/bridge.c` and `native/tails.h`; R's sources are
 unchanged.
@@ -102,24 +99,31 @@ above 1e7 (`native/large-order.h`), `ptukey` and `qtukey` with `df` below 2 or
 huge numbers of means and ranges, `ncp`, `df` and shapes of 1e15 and more, far
 tails of noncentral beta, F and t, and quantiles of extreme log probabilities.
 
-Known limits:
+It also covers `pgamma`, `pchisq` and `ppois` with huge parameters (R is off in
+the ninth digit at a shape of 1e18), `qlnorm` and `qlogis` where two large terms
+cancel, values next to the zeros of `besselJ` and `besselY`, `choose` and
+`lchoose` with huge arguments, and noncentral beta and F with large shapes far
+from the mean (R returned -Inf or -21 for log probabilities near -8000).
+`native/exact.h` does the paths that need more than double-double precision,
+with the 1280-bit arithmetic of `native/mp.h`.
 
-* `besselJ` and `besselY` of order 1e17 or more go to R unless x is below half
-  the order or infinite.
-* `choose` and `lchoose` with `k` above 1000 and `n` or `k` of 1e15 or more use
-  R's algorithm; sampled values were accurate.
-* `pgamma` and `qlnorm` use R's algorithm; sampled values with huge parameters
-  were accurate to 1e-11 or better.
-* Noncentral beta and F with a shape above 1e6 and `ncp` up to 2e5 go to R beyond
-  100 standard deviations from the mean, unless a shape is 1e14 or more.
-* A few contrived combinations of enormous arguments still take up to about
-  12 s (for example `qtukey` of the smallest double with 1e150 ranges). No
-  hang was found in the hostile-argument runs.
-* As in R, `choose` treats `n` within 1e-9 of an integer as that integer.
+`choose` and `lchoose` differ from R on purpose for an `n` that is within 1e-9
+of an integer but not equal to it: R rounds such an `n`, the module uses the
+value given. A non-integer `k` is still rounded, as in R.
+
+What remains:
+
 * Every check is on a sample of arguments. It is not a proof for all of them.
+  Some expected values for the most extreme arguments come from asymptotic
+  expansions evaluated in mpmath, not from an independent general routine.
+* Some contrived combinations of enormous arguments take a few seconds, mainly
+  `qtukey`, noncentral `qf` and `qbeta`, and `besselI` of order 1e8.
+* `pgamma` with a shape below 1e6 and `pbinom`-type functions use R's
+  algorithms.
+* Where the distribution is flat to rounding, a discrete quantile is only
+  determined as well as the distribution function itself.
 
-`qnbinom` finds quantiles above 1e5 by bisection. Where the distribution is flat
-to rounding, such a quantile is only determined to about one part in 1e9.
+`qnbinom` finds quantiles above 1e5 by bisection, on whichever tail is smaller.
 
 `**` and the powers inside Mathlib use the module's own `native/accurate-pow.c`,
 so they do not depend on the system's `pow`. It uses the fast algorithm of Arm

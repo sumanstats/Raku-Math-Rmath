@@ -40,6 +40,7 @@ R 4.6.2 Mathlib C sources and a thin language-neutral C ABI bridge.
 │   ├── distributions.h, closed.h # Accurate densities, tails and quantiles
 │   ├── noncentral.h              # Noncentral integrals for extreme parameters
 │   ├── large-order.h             # Bessel J and Y of order 1e7 and more
+│   ├── exact.h, mp.h             # Paths that need 1280-bit arithmetic
 │   ├── tukey.h                   # Studentized range
 │   ├── tails.h                   # Accurate tails replacing some Mathlib functions
 │   ├── dispatch.inc              # Generated native operation switch table & arity/random tables
