@@ -226,6 +226,8 @@ static double rk_pnbinom(double x,double size,double prob,int lower,int logp) {
     if(count(k) && huge_beta(prob,size,k+1,lower,logp,&r)) return r;
     if(count(k) && prob>0 && prob<1 &&
        skewed_beta(dd_of(prob),two_sum(1,-prob),size,k+1,lower,logp,&r)) return r;
+    if(logp && count(k) && prob>0 && prob<1 && fmin(size,k+1)<1 && fmax(size,k+1)<1e5 &&
+       beta_fraction(dd_of(prob),two_sum(1,-prob),size,k+1,lower,1,&r)) return r;
     if(logp && count(k) && prob>0 && prob<1 && log_beta_either(prob,size,k+1,lower,&r)) return r;
     return pnbinom(x,size,prob,lower,logp);
 }
