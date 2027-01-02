@@ -116,12 +116,15 @@ What remains:
 * Every check is on a sample of arguments. It is not a proof for all of them.
   Some expected values for the most extreme arguments come from asymptotic
   expansions evaluated in mpmath, not from an independent general routine.
-* Some contrived combinations of enormous arguments take up to about 10 s,
-  mainly `qtukey`, noncentral `qf` and `qbeta`, and `besselI` of order 1e8.
-* Next to their zeros, `besselJ` and `besselY` of a large negative order that is
-  not an integer (below about -150) keep only a small absolute error.
-* `pgamma` with a shape below 1e6 and `pbinom`-type functions use R's
-  algorithms.
+* A few contrived calls still take several seconds: noncentral `qbeta` with a
+  subnormal shape (about 30 s, and its value is not reliable), and some
+  noncentral `qbeta` and `qtukey` with enormous parameters (up to about 4 s).
+* Beta-type and binomial-type tails, and `pgamma`, were sampled against mpmath;
+  relative errors up to about 1e-12 remain in some far tails.
+* `phyper` and `qhyper` with populations of 1e15 and more use a binomial limit,
+  or a normal approximation when the standard deviation is 1e8 or more. Far in
+  the tails the normal one is only approximate, and other shapes of that size
+  can still be slow.
 * Where the distribution is flat to rounding, a discrete quantile is only
   determined as well as the distribution function itself.
 

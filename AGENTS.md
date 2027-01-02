@@ -63,7 +63,8 @@ Every numerical change needs cases for:
 * The module computes many arguments for which R returns NaN or hangs
   (`t/21-beyond-r.rakutest`). Keep them working and quick.
 * Slower calls: `qtukey` usually up to about 0.25 s; a few contrived
-  combinations of enormous arguments take several seconds.
+  combinations of enormous arguments take several seconds, and noncentral
+  `qbeta` with a subnormal shape about 30 s.
 * Noncentral `qt`, `qchisq`, `qbeta` and `qf` search for the root, so they cost
   many probability evaluations.
 

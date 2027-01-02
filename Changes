@@ -28,6 +28,18 @@ Unreleased
     - pbeta, pbinom, pnbinom and pf with log_p returned -Inf or wrong values
       far in the tails, and lost digits with huge shapes.
     - dhyper and phyper lost digits with huge populations.
+    - pbeta, pbinom, pnbinom, pf and ppois lost digits with one very large
+      and one small parameter.
+    - qbinom, qpois, qnbinom, qgeom and qhyper could be off by one or more for
+      probabilities next to 0 or 1.
+    - besselJ and besselY of large negative non-integer order lost relative
+      accuracy next to zeros and near integer and half-integer orders.
+    - ptukey and qtukey were wrong, or -Inf, for log probabilities below
+      about -750.
+    - Noncentral pf, pbeta and their quantiles were wrong with a huge second
+      parameter or a tiny x.
+    - phyper and qhyper could loop for ever with huge arguments.
+    - Many contrived calls that took up to a minute are much faster.
     - qsignrank and qwilcox returned 0 for tiny probabilities.
     - ptukey and qtukey were accurate to about 8 digits at best, and could not
       resolve small upper tails at all.
