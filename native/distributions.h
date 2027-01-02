@@ -106,11 +106,71 @@ static int log_beta_tail(double x,double a,double b,int lower,double *result) {
     *result=add(l,ln_dd(dd_of(h))).hi;
     return 1;
 }
+static dd expm1_dd(dd x);
+/* A tail given as the logarithm l of one side, as the caller asks for it. */
+static double either_side(dd l,int flip,int logp) {
+    if(!flip) return from_log(l,logp);
+    if(!logp) return neg(expm1_dd(l)).hi;
+    return l.hi>-M_LN2 ? ln_dd(neg(expm1_dd(l))).hi : log1p(-exp(l.hi));
+}
+/* One shape huge and the other not: Mathlib switches to approximations there
+ * that are good to five digits or so. The continued fraction in double-double,
+ * on whichever side it converges, with x and y = 1 - x both given. */
+static int beta_fraction(dd x,dd y,double a,double b,int lower,int logp,double *result) {
+    if(!(usual(a) && usual(b) && x.hi>1e-300 && y.hi>1e-300)) return 0;
+    dd norm=lbeta_dd(a,b);
+    if(!isfinite(norm.hi)) return 0;
+    int swap=x.hi>(a+1)/(a+b+2);
+    dd z=swap ? y : x, other=swap ? x : y;
+    double p=swap ? b : a, q=swap ? a : b;
+    /* Lentz's method. */
+    dd one={1,0}, total=two_sum(p,q), tiny={1e-300,0};
+    dd c=one, d=sub(one,divide(mul(total,z),two_sum(p,1))), h;
+    if(d.hi==0) d=tiny;
+    d=divide(one,d); h=d;
+    int done=0;
+    for(int m=1;m<100000 && !done;m++) {
+        dd twice=two_sum(p,2.0*m);
+        dd even=divide(mul(mul(dd_of(m),two_sum(q,-m)),z),mul(sub(twice,one),twice));
+        dd odd=neg(divide(mul(mul(two_sum(p,m),add(total,dd_of(m))),z),mul(twice,add(twice,one))));
+        dd last=one;
+        for(int i=0;i<2;i++) {
+            dd term=i ? odd : even;
+            d=add(one,mul(term,d)); if(d.hi==0) d=tiny;
+            d=divide(one,d);
+            c=add(one,divide(term,c)); if(c.hi==0) c=tiny;
+            last=mul(d,c);
+            h=mul(h,last);
+        }
+        done=fabs(sub(last,one).hi)<1e-26;
+    }
+    if(!(done && h.hi>0)) return 0;
+    dd l=add(times(p,ln_dd(z)),times(q,ln_dd(other)));
+    l=add(sub(l,add(norm,ln_dd(dd_of(p)))),ln_dd(h));
+    *result=either_side(l,swap==(lower!=0),logp);
+    return 1;
+}
+static int skewed_beta(dd x,dd y,double a,double b,int lower,int logp,double *result) {
+    return fmax(a,b)>=1e5 && fmin(a,b)<1e5 && beta_fraction(x,y,a,b,lower,logp,result);
+}
+/* A log tail by the continued fraction: the far side itself, or the near side
+ * as the complement of the far one. */
+static int log_beta_either(double x,double a,double b,int lower,double *result) {
+    if(log_beta_tail(x,a,b,lower,result)) return 1;
+    double other;
+    if(!log_beta_tail(x,a,b,!lower,&other)) return 0;
+    *result=other>-M_LN2 ? log(-expm1(other)) : log1p(-exp(other));
+    return 1;
+}
 static int huge_beta(double,double,double,int,int,double*);
 static double rk_pbeta(double x,double a,double b,int lower,int logp) {
     double r;
     if(huge_beta(x,a,b,lower,logp,&r)) return r;
-    if(logp && log_beta_tail(x,a,b,lower,&r)) return r;
+    if(x>0 && x<1 && skewed_beta(dd_of(x),two_sum(1,-x),a,b,lower,logp,&r)) return r;
+    /* With a tiny shape Mathlib loses digits of a logarithm near 0. */
+    if(logp && fmin(a,b)<1 && fmax(a,b)<1e5 && x>0 && x<1 &&
+       beta_fraction(dd_of(x),two_sum(1,-x),a,b,lower,1,&r)) return r;
+    if(logp && log_beta_either(x,a,b,lower,&r)) return r;
     return pbeta(x,a,b,lower,logp);
 }
 
@@ -155,24 +215,43 @@ static int huge_beta(double x,double a,double b,int lower,int logp,double *resul
 static double rk_pbinom(double x,double n,double p,int lower,int logp) {
     double k=floor(x+1e-7), r;
     if(count(n) && count(k) && k<n && huge_beta(p,k+1,n-k,!lower,logp,&r)) return r;
+    if(count(n) && count(k) && k<n && p>0 && p<1 &&
+       skewed_beta(dd_of(p),two_sum(1,-p),k+1,n-k,!lower,logp,&r)) return r;
     if(logp && count(n) && count(k) && k<n && p>0 && p<1 &&
-       log_beta_tail(p,k+1,n-k,!lower,&r)) return r;
+       log_beta_either(p,k+1,n-k,!lower,&r)) return r;
     return pbinom(x,n,p,lower,logp);
 }
 static double rk_pnbinom(double x,double size,double prob,int lower,int logp) {
     double k=floor(x+1e-7), r;
     if(count(k) && huge_beta(prob,size,k+1,lower,logp,&r)) return r;
-    if(logp && count(k) && prob>0 && prob<1 && log_beta_tail(prob,size,k+1,lower,&r)) return r;
+    if(count(k) && prob>0 && prob<1 &&
+       skewed_beta(dd_of(prob),two_sum(1,-prob),size,k+1,lower,logp,&r)) return r;
+    if(logp && count(k) && prob>0 && prob<1 && log_beta_either(prob,size,k+1,lower,&r)) return r;
     return pnbinom(x,size,prob,lower,logp);
 }
 static double rk_pnbinom_mu(double x,double size,double mu,int lower,int logp) {
     double k=floor(x+1e-7), r;
+    if(count(k) && usual(size) && usual(mu)) {
+        dd total=two_sum(size,mu);
+        /* With p itself derived, only the double-double keeps it exact. */
+        if(fmin(size,k+1)<1e5 &&
+           beta_fraction(divide(dd_of(size),total),divide(dd_of(mu),total),size,k+1,lower,logp,&r))
+            return r;
+    }
     if(logp && count(k) && usual(size) && usual(mu) &&
-       log_beta_tail(size/(size+mu),size,k+1,lower,&r)) return r;
+       log_beta_either(size/(size+mu),size,k+1,lower,&r)) return r;
     return pnbinom_mu(x,size,mu,lower,logp);
 }
 static double rk_pf(double x,double m,double n,int lower,int logp) {
     double r;
+    if(usual(x) && usual(m) && usual(n)) {
+        dd s=times(x,divide(dd_of(m),dd_of(n)));
+        if(s.hi<1e290) {
+            dd total=add(dd_of(1),s), X=divide(s,total), Y=divide(dd_of(1),total);
+            if(skewed_beta(X,Y,m/2,n/2,lower,logp,&r)) return r;
+            if(huge_beta(X.hi,m/2,n/2,lower,logp,&r)) return r;
+        }
+    }
     if(logp && usual(x) && usual(m) && usual(n)) {
         double scaled=x*(m/n);
         /* I_z(m/2, n/2) with z = s / (1 + s), or its complement in 1 - z,

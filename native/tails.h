@@ -536,3 +536,87 @@ static double rk_qnt(double p,double df,double ncp,int lower,int logp) {
 #undef F
     return (lo+hi)/2;
 }
+
+/* ---- Discrete quantiles ------------------------------------------------ */
+
+/* Mathlib widens p by a fixed factor, which near 0 and 1 is more than the gap
+ * between neighbouring quantiles. Its answer is checked against the tail on
+ * the smaller side, and moved if need be. */
+enum { D_BINOM, D_POIS, D_NBINOM, D_NBINOM_MU, D_GEOM, D_HYPER };
+typedef struct { int kind; double a,b,c; } Discrete;
+static double discrete_tail(const Discrete *d,double k,int lower) {
+    switch(d->kind) {
+        case D_BINOM: return rk_pbinom(k,d->a,d->b,lower,1);
+        case D_POIS: return rk_ppois(k,d->a,lower,1);
+        case D_NBINOM: return rk_pnbinom(k,d->a,d->b,lower,1);
+        case D_NBINOM_MU: return rk_pnbinom_mu(k,d->a,d->b,lower,1);
+        case D_GEOM: return rk_pgeom(k,d->a,lower,1);
+        default: return rk_phyper(k,d->a,d->b,d->c,lower,1);
+    }
+}
+/* The smallest k in [first, last] whose tail has passed p, starting at guess. */
+static double checked_quantile(const Discrete *d,double guess,double first,double last,
+                               double p,int lower,int logp) {
+    if(!((logp ? p<0 && isfinite(p) : p>0 && p<1) && guess>=0 && guess<0x1p50)) return guess;
+    double t=logp ? p : log(p);
+    if(t>-M_LN2) { t=logp ? log(-expm1(p)) : log1p(-p); lower=!lower; }
+    /* Room for a probability that is exactly a step of the distribution. */
+    double limit=lower ? t-1e-14*fmax(1,-t) : t+1e-14*fmax(1,-t);
+    int unknown=0;
+#define REACHED(k) ({ double v_=discrete_tail(d,(k),lower); unknown|=isnan(v_); lower ? v_>=limit : v_<=limit; })
+    double k=fmin(fmax(guess,first),last), low, high, step=1;
+    if(REACHED(k)) {
+        high=k; low=k-1;
+        while(low>=first && REACHED(low)) { high=low; step*=2; low=high-step; }
+        low=fmax(low,first-1);
+    } else {
+        low=k; high=k+1;
+        while(high<last && !REACHED(high) && high<0x1p51) { low=high; step*=2; high=low+step; }
+        high=fmin(high,last);
+    }
+    while(high-low>1) {
+        double middle=floor(low+(high-low)/2);
+        if(REACHED(middle)) high=middle; else low=middle;
+    }
+#undef REACHED
+    return unknown || high>=0x1p51 ? guess : high;
+}
+static int is_inner(double q) { return q>0 && q<1; }
+static int is_positive(double v) { return v>0 && isfinite(v); }
+static double rk_qbinom(double p,double n,double prob,int lower,int logp) {
+    double r=qbinom(p,n,prob,lower,logp);
+    if(!(is_positive(n) && is_inner(prob))) return r;
+    Discrete d={D_BINOM,nearbyint(n),prob,0};
+    return checked_quantile(&d,r,0,d.a,p,lower,logp);
+}
+static double rk_qpois(double p,double lambda,int lower,int logp) {
+    double r=qpois(p,lambda,lower,logp);
+    if(!is_positive(lambda)) return r;
+    Discrete d={D_POIS,lambda,0,0};
+    return checked_quantile(&d,r,0,INFINITY,p,lower,logp);
+}
+static double rk_qgeom(double p,double prob,int lower,int logp) {
+    double r=qgeom(p,prob,lower,logp);
+    if(!is_inner(prob)) return r;
+    Discrete d={D_GEOM,prob,0,0};
+    return checked_quantile(&d,r,0,INFINITY,p,lower,logp);
+}
+static double checked_qnbinom(double p,double size,double prob,int lower,int logp) {
+    double r=rk_qnbinom(p,size,prob,lower,logp);
+    if(!(is_positive(size) && is_inner(prob))) return r;
+    Discrete d={D_NBINOM,size,prob,0};
+    return checked_quantile(&d,r,0,INFINITY,p,lower,logp);
+}
+static double checked_qnbinom_mu(double p,double size,double mu,int lower,int logp) {
+    double r=rk_qnbinom_mu(p,size,mu,lower,logp);
+    if(!(is_positive(size) && is_positive(mu))) return r;
+    Discrete d={D_NBINOM_MU,size,mu,0};
+    return checked_quantile(&d,r,0,INFINITY,p,lower,logp);
+}
+static double checked_qhyper(double p,double red,double black,double n,int lower,int logp) {
+    double r=rk_qhyper(p,red,black,n,lower,logp);
+    double m=nearbyint(red), b=nearbyint(black), k=nearbyint(n);
+    if(!(hyper_whole(m,b,k))) return r;
+    Discrete d={D_HYPER,m,b,k};
+    return checked_quantile(&d,r,fmax(0,k-b),fmin(k,m),p,lower,logp);
+}

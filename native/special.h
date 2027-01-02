@@ -426,7 +426,7 @@ static double gamma_huge_log(dd x,double shape,int lower) {
     }
     dd exponent=mul(half,dd_of(shape));
     if(mu.hi==0) half=exponent=dd_of(0);
-    double w=sqrt(2*fmax(0,exponent.hi)), c0=-1.0/3;
+    double w=sqrt(2*fmax(0,exponent.hi)), c0=-1.0/3+mu.hi/12;
     if(fabs(mu.hi)>1e-6) {
         dd eta=sqrt_dd(scale2(half,1));
         if(mu.hi<0) eta=neg(eta);
