@@ -687,3 +687,10 @@ dbeta	0.9998675412634109	shape1=3000000.0;shape2=4.0;ncp=100000.0;log=1	-372.882
 qbeta	-387.80555866920656	shape1=3000000.0;shape2=4.0;ncp=100000.0;log_p=1	0.9998675412634109	1e-14
 dbeta	0.9999914149347473	shape1=20000000.0;shape2=2.0;ncp=1000.0;log=1	-149.74927679002846	1e-11
 qbeta	-166.5547462276374	shape1=20000000.0;shape2=2.0;ncp=1000.0;log_p=1	0.9999914149347473	1e-14
+besselI	0.0	nu=100000000.0;expon_scaled=1	0.0	1e-13
+besselK	0.0	nu=100000000.0;expon_scaled=0	Inf	1e-13
+besselK	Inf	nu=100000000.0;expon_scaled=0	0.0	1e-13
+besselI	Inf	nu=100000000.0;expon_scaled=0	Inf	1e-13
+besselI	Inf	nu=100000000.0;expon_scaled=1	0.0	1e-13
+besselI	1e-300	nu=100000000.0;expon_scaled=0	0.0	1e-13
+besselK	1e-300	nu=100000000.0;expon_scaled=1	Inf	1e-13

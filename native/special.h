@@ -769,7 +769,12 @@ static double bessel_i_series(double x,double nu,int scaled) {
     if(scaled) l=sub(l,dd_of(x));
     return exp_dd(l).hi;
 }
+/* A large order at an end of the range, where R still loops over the orders. */
+static int order_at_end(double x,double nu) {
+    return fabs(nu)>=100 && isfinite(nu) && nu==floor(nu) && (x==INFINITY || (x>=0 && x<=1e-290));
+}
 static double rk_besselI(double x,double nu,double expo) {
+    if(order_at_end(x,nu) && (expo==1 || expo==2)) return x==INFINITY && expo==1 ? INFINITY : 0;
     if((expo==1 || expo==2) && exact_covers(x,fabs(nu)) && (nu>0 || nu==floor(nu)))
         return debye_exact(DEBYE_I,x,fabs(nu),expo==2 ? -x : 0);
     /* I_-n = I_n for integers. Otherwise they differ by a multiple of K_n,
@@ -795,6 +800,7 @@ static double rk_besselI(double x,double nu,double expo) {
     return r;
 }
 static double rk_besselK(double x,double nu,double expo) {
+    if(order_at_end(x,nu) && (expo==1 || expo==2)) return x==INFINITY ? 0 : INFINITY;
     if((expo==1 || expo==2) && exact_covers(x,fabs(nu)))
         return debye_exact(DEBYE_K,x,fabs(nu),expo==2 ? x : 0);
     if(debye_covers(x,fabs(nu)) && (expo==1 || expo==2))
