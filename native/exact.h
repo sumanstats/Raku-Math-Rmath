@@ -10,11 +10,13 @@ enum { DEBYE_I, DEBYE_K, DEBYE_J, DEBYE_Y };
 /* J and Y for x > nu beyond the turning region: Debye's expansion with the
  * phase, sqrt(x^2 - nu^2) - nu acos(nu / x) - pi / 4, in full precision. */
 static void debye_oscillating(double cot,double nu,double *p,double *q);
-static void oscillating_exact(double x,double nu,double *j,double *y) {
+static void oscillating_exact(double x,double nu,double turns,double *j,double *y) {
     mp X=mp_of(x), N=mp_of(nu);
     mp S=mp_sqrt(mp_mul(mp_sub(X,N),mp_add(X,N)));
     mp beta=mp_scale(mp_atan(mp_sqrt(mp_div(mp_sub(X,N),mp_add(X,N)))),1);
     mp phase=mp_sub(mp_sub(S,mp_mul(N,beta)),mp_scale(mp_pi(),-2));
+    /* J_-v and Y_-v are the same expansions with v pi added to the phase. */
+    if(turns!=0) phase=mp_add(phase,mp_mul(mp_of(fmod(turns,2)),mp_pi()));
     mp sine,cosine;
     mp_sincos(phase,&sine,&cosine);
     double s=mp_double(S), p=1, q=0;

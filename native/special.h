@@ -608,35 +608,43 @@ static void bessel_start(double x,double mu,int exact,dd *j0,dd *y0,dd *j1,dd *y
     *j0=*j1=dd_of(0);
     *y0=dd_of(bessel_y(x,mu)); *y1=dd_of(bessel_y(x,mu+1));
 }
-static double bessel_y_up(double x,double nu,int exact) {
+/* The value is the result times 2^*power; returns 0 beyond all range. */
+static int bessel_y_up_dd(double x,double nu,int exact,dd *value,int *power) {
     double n=floor(nu), mu=nu-n;
     dd j0,y0,j1,y1;
     bessel_start(x,mu,exact,&j0,&y0,&j1,&y1);
     dd step=divide(dd_of(2),dd_of(x)), before=y0, now=y1;
-    if(n==0) return y0.hi;
+    *power=0;
+    if(n==0) { *value=y0; return 1; }
     int exponent=0;
     for(int k=1;k<(int)n;k++) {
         dd next=sub(mul(mul(step,two_sum(mu,k)),now),before);
         before=now; now=next;
         /* Y grows without bound above x, past the range of the products. */
         if(fabs(now.hi)>0x1p500) { now=scale2(now,-600); before=scale2(before,-600); exponent+=600; }
-        if(exponent>1800 || !isfinite(now.hi)) return -INFINITY;
+        if(exponent>1800 || !isfinite(now.hi)) return 0;
     }
-    return ldexp(now.hi,exponent);
+    *value=now; *power=exponent;
+    return 1;
 }
-static double bessel_j_large(double x,double nu,int exact) {
+static double bessel_y_up(double x,double nu,int exact) {
+    dd value; int power;
+    return bessel_y_up_dd(x,nu,exact,&value,&power) ? ldexp(value.hi,power) : -INFINITY;
+}
+static dd bessel_j_dd(double x,double nu,int exact,int *power) {
     double n=floor(nu), mu=nu-n;
     dd j0,y0,j1,y1;
     bessel_start(x,mu,exact,&j0,&y0,&j1,&y1);
     dd step=divide(dd_of(2),dd_of(x));
+    *power=0;
     if(nu<x) {
         dd before=j0, now=j1;
-        if(n==0) return j0.hi;
+        if(n==0) return j0;
         for(int k=1;k<(int)n;k++) {
             dd next=sub(mul(mul(step,two_sum(mu,k)),now),before);
             before=now; now=next;
         }
-        return now.hi;
+        return now;
     }
     int top=(int)(n+40*cbrt(nu)+60), exponent=0;
     dd above={0,0}, now={0x1p-500,0}, wanted={0,0};
@@ -651,8 +659,38 @@ static double bessel_j_large(double x,double nu,int exact) {
         }
     }
     dd scale=fabs(j0.hi)>=fabs(j1.hi) ? divide(j0,now) : divide(j1,above);
-    dd value=mul(wanted,scale);
-    return ldexp(value.hi,exponent);
+    *power=exponent;
+    return mul(wanted,scale);
+}
+static double bessel_j_large(double x,double nu,int exact) {
+    int power;
+    dd value=bessel_j_dd(x,nu,exact,&power);
+    return ldexp(value.hi,power);
+}
+/* cos(pi v) and sin(pi v) for a finite v, in double-double. */
+static void sincospi_dd(double v,dd *sine,dd *cosine) {
+    double r=fmod(v,2);                                   /* in (-2, 2) */
+    if(r>1) r-=2; else if(r<-1) r+=2;
+    double quarter=nearbyint(2*r), rest=r-quarter/2;      /* in [-1/4, 1/4] */
+    dd s=sinpi_dd(dd_of(rest)), c=sinpi_dd(two_sum(0.5,-fabs(rest)));
+    switch(((int)quarter+4)%4) {
+        case 0: *sine=s; *cosine=c; break;
+        case 1: *sine=c; *cosine=neg(s); break;
+        case 2: *sine=neg(s); *cosine=neg(c); break;
+        default: *sine=neg(c); *cosine=s;
+    }
+}
+/* J or Y of order -v next to a zero, x above 800:
+ * J_-v = cos(v pi) J_v - sin(v pi) Y_v,  Y_-v = sin(v pi) J_v + cos(v pi) Y_v. */
+static double reflected_exact(double x,double v,int second,double otherwise) {
+    dd j,y,s,c; int pj,py;
+    if(!bessel_y_up_dd(x,v,1,&y,&py)) return otherwise;
+    j=bessel_j_dd(x,v,1,&pj);
+    sincospi_dd(v,&s,&c);
+    j=(dd){ldexp(j.hi,pj),ldexp(j.lo,pj)};
+    y=(dd){ldexp(y.hi,py),ldexp(y.lo,py)};
+    dd r=second ? add(mul(s,j),mul(c,y)) : sub(mul(c,j),mul(s,y));
+    return isfinite(r.hi) ? r.hi : otherwise;
 }
 /* x from 1000 upwards, where Mathlib loses digits or gives up. Beyond 1e12
  * the asymptotic expansion covers all these orders. */
@@ -675,7 +713,14 @@ static double exact_besselJ(double x,double nu,double r) {
     if((nu>0 && x<nu) || !near_zero(r,x,nu)) return r;   /* no zeros below nu */
     if(x<=800) return fabs(nu)<=1000 ? mp_double(series_j(x,nu)) : r;
     if(nu*nu<30*x) { dd j,y; hankel_exact(x,nu,&j,&y); return j.hi; }
-    return nu>0 && x<1e12 ? recurred(x,nu,0,1) : r;
+    if(!(x<1e12)) return r;
+    return nu>0 ? recurred(x,nu,0,1) : reflected_exact(x,-nu,0,r);
+}
+/* Y of a real non-integer order below 801, from J in full precision. */
+static double series_y(double x,double nu) {
+    mp sine,cosine;
+    mp_sincos(mp_mul(mp_of(fmod(nu,2)),mp_pi()),&sine,&cosine);
+    return mp_double(mp_div(mp_sub(mp_mul(series_j(x,nu),cosine),series_j(x,-nu)),sine));
 }
 static double exact_besselY(double x,double nu,double r) {
     if(!near_zero(r,x,nu)) return r;
@@ -687,12 +732,11 @@ static double exact_besselY(double x,double nu,double r) {
         }
         /* Y_v = (J_v cos(v pi) - J_-v) / sin(v pi), in full precision: near
          * an integer order the two terms almost cancel. */
-        mp sine,cosine;
-        mp_sincos(mp_mul(mp_of(fmod(nu,2)),mp_pi()),&sine,&cosine);
-        return mp_double(mp_div(mp_sub(mp_mul(series_j(x,nu),cosine),series_j(x,-nu)),sine));
+        return series_y(x,nu);
     }
     if(nu*nu<30*x) { dd j,y; hankel_exact(x,nu,&j,&y); return y.hi; }
-    return nu>0 && x<1e12 ? recurred(x,nu,1,1) : r;
+    if(!(x<1e12)) return r;
+    return nu>0 ? recurred(x,nu,1,1) : reflected_exact(x,-nu,1,r);
 }
 static double recurred(double x,double nu,int second,int exact) {
     return second ? bessel_y_up(x,nu,exact) : bessel_j_large(x,nu,exact);
@@ -700,6 +744,7 @@ static double recurred(double x,double nu,int second,int exact) {
 /* J and Y of negative large order by reflection. */
 static double large_reflected(double x,double nu,int second) {
     double j,y, c=rk_cospi(nu), s=rk_sinpi(-nu), r=0;
+    if(large_order_reflected(x,-nu,&j,&y)) return second ? y : j;
     large_order(x,-nu,&j,&y);
     if(c!=0) r+=c*(second ? y : j);
     if(s!=0) r+=second ? s*j : -s*y;
@@ -740,8 +785,39 @@ static double plain_besselY(double x,double nu) {
     }
     return bessel_y(x,nu);
 }
-static double rk_besselJ(double x,double nu) { return exact_besselJ(x,nu,plain_besselJ(x,nu)); }
-static double rk_besselY(double x,double nu) { return exact_besselY(x,nu,plain_besselY(x,nu)); }
+/* Left of x = -nu, next to an integer order J_nu is -sin(v pi) Y_v almost
+ * alone, and next to a half-integer order so is cos(v pi) Y_v for Y_nu.
+ * Mathlib loses digits of the small sine or cosine. */
+static int reflected_small(double x,double nu,double offset) {
+    return nu<0 && x>0 && x<-nu && nu>=-1e4 && fabs(fabs(nu-nearbyint(nu))-offset)<0.01;
+}
+/* At a negative half-integer order one function is the other at -nu, exactly:
+ * J_-(n+1/2) = (-1)^(n+1) Y_(n+1/2) and Y_-(n+1/2) = (-1)^n J_(n+1/2). */
+static int negative_half(double x,double nu) { return x>0 && nu<0 && fmod(nu,1)==-0.5; }
+static double rk_besselJ(double x,double nu) {
+    if(negative_half(x,nu)) {
+        double y=exact_besselY(x,-nu,plain_besselY(x,-nu));
+        return fmod(-nu-0.5,2)==0 ? -y : y;
+    }
+    if(reflected_small(x,nu,0) && nu!=nearbyint(nu)) {
+        if(x<=800) return mp_double(series_j(x,nu));
+        double r=reflected_exact(x,-nu,0,NAN);
+        if(!isnan(r)) return r;
+    }
+    return exact_besselJ(x,nu,plain_besselJ(x,nu));
+}
+static double rk_besselY(double x,double nu) {
+    if(negative_half(x,nu)) {
+        double j=exact_besselJ(x,-nu,plain_besselJ(x,-nu));
+        return fmod(-nu-0.5,2)==0 ? j : -j;
+    }
+    if(reflected_small(x,nu,0.5)) {
+        if(x<=800) return series_y(x,nu);
+        double r=reflected_exact(x,-nu,1,NAN);
+        if(!isnan(r)) return r;
+    }
+    return exact_besselY(x,nu,plain_besselY(x,nu));
+}
 /* e^-x I_nu(x); the part that differs for -nu is of order e^-2x. */
 static double hankel_i(double x,double nu) {
     dd term={1,0}, sum={1,0};

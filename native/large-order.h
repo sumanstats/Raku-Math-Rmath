@@ -78,6 +78,7 @@ static void debye_oscillating(double cot,double nu,double *p,double *q) {
 /* x above nu, outside the transition: the oscillating expansion. The phase is
  * x - (x - r) - nu beta - pi / 4 with r = sqrt(x^2 - nu^2); x itself is left to
  * the C library, which reduces it exactly. */
+static void sincospi_dd(double v,dd *sine,dd *cosine);
 static void large_order_beyond(double x,double nu,double *j,double *y) {
     dd s=divide(dd_of(nu),dd_of(x));                           /* cos(beta) */
     dd c=sqrt_dd(mul(sub(dd_of(1),s),add(dd_of(1),s)));        /* sin(beta) */
@@ -95,30 +96,51 @@ static void large_order_beyond(double x,double nu,double *j,double *y) {
     *j=amplitude*(phase_cos*p+phase_sin*q);
     *y=amplitude*(phase_sin*p-phase_cos*q);
 }
-static int large_order_covers(double x,double nu) {
-    return (nu>=1e7 && isfinite(nu) && x>=0 && isfinite(x)) || exact_covers(x,nu);
+/* J and Y on the transition region, from Olver's Airy expansion. */
+static void large_order_airy(double x,double nu,dd *j,dd *y) {
+    double cube=cbrt(nu);
+    /* The argument in double-double: next to a zero its rounding would show. */
+    dd argument=divide(mul(cbrt_dd(2),two_sum(nu,-x)),cbrt_dd(nu));
+    double w=(nu-x)/nu;
+    double excess=w*(0.3+w*(32.0/175+w*(1037.0/7875))), series=1+excess;
+    double factor=sqrt(sqrt(4*cbrt(2.0)*series/(2-w)));
+    double first=factor/cube, second=factor*(cbrt(2.0)/70)/(cube*cube*cube*cube*cube);
+    dd ai,bi;
+    double aid,bid;
+    airy(mul(argument,two_sum(1,excess)),&ai,&aid,&bi,&bid);
+    *j=add(mul(dd_of(first),ai),dd_of(second*aid));
+    *y=neg(add(mul(dd_of(first),bi),dd_of(second*bid)));
+}
+static int in_transition(double x,double nu) {
+    return fabs(cbrt(2.0)*(nu-x)/cbrt(nu))<9.5;
+}
+/* J and Y of order -nu where the two terms of the reflection can cancel: x
+ * near nu or beyond. Returns 0 elsewhere, where they cannot. */
+static int large_order_reflected(double x,double nu,double *j,double *y) {
+    if(x<=1e-290 || nu==floor(nu)) return 0;
+    if(in_transition(x,nu)) {
+        dd a,b,s,c;
+        large_order_airy(x,nu,&a,&b);
+        sincospi_dd(nu,&s,&c);
+        *j=sub(mul(c,a),mul(s,b)).hi;
+        *y=add(mul(s,a),mul(c,b)).hi;
+        return 1;
+    }
+    if(!(x>nu)) return 0;
+    oscillating_exact(x,nu,nu,j,y);
+    return 1;
 }
 static void large_order(double x,double nu,double *j,double *y) {
     if(x<=1e-290) { *j=0; *y=-INFINITY; return; }
     int exact=exact_covers(x,nu);
-    double cube=cbrt(nu);
-    /* The argument in double-double: next to a zero its rounding would show. */
-    dd argument=divide(mul(cbrt_dd(2),two_sum(nu,-x)),cbrt_dd(nu));
-    double a=argument.hi;
-    if(fabs(a)<9.5) {
-        double w=(nu-x)/nu;
-        double excess=w*(0.3+w*(32.0/175+w*(1037.0/7875))), series=1+excess;
-        double factor=sqrt(sqrt(4*cbrt(2.0)*series/(2-w)));
-        double first=factor/cube, second=factor*(cbrt(2.0)/70)/(cube*cube*cube*cube*cube);
-        dd ai,bi;
-        double aid,bid;
-        airy(mul(argument,two_sum(1,excess)),&ai,&aid,&bi,&bid);
-        *j=add(mul(dd_of(first),ai),dd_of(second*aid)).hi;
-        *y=-add(mul(dd_of(first),bi),dd_of(second*bid)).hi;
+    if(in_transition(x,nu)) {
+        dd a,b;
+        large_order_airy(x,nu,&a,&b);
+        *j=a.hi; *y=b.hi;
     } else if(x>nu) {
         if(!exact) large_order_beyond(x,nu,j,y);
         /* Next to a zero the phase needs the full precision. */
-        if(exact || fmin(fabs(*j),fabs(*y))<0.02/sqrt(x)) oscillating_exact(x,nu,j,y);
+        if(exact || fmin(fabs(*j),fabs(*y))<0.02/sqrt(x)) oscillating_exact(x,nu,0,j,y);
     } else if(exact) {
         *j=debye_exact(DEBYE_J,x,nu,0);
         *y=debye_exact(DEBYE_Y,x,nu,0);
@@ -126,4 +148,7 @@ static void large_order(double x,double nu,double *j,double *y) {
         *j=debye(DEBYE_J,x,nu,0);
         *y=debye(DEBYE_Y,x,nu,0);
     }
+}
+static int large_order_covers(double x,double nu) {
+    return (nu>=1e7 && isfinite(nu) && x>=0 && isfinite(x)) || exact_covers(x,nu);
 }
