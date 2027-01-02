@@ -116,8 +116,10 @@ What remains:
 * Every check is on a sample of arguments. It is not a proof for all of them.
   Some expected values for the most extreme arguments come from asymptotic
   expansions evaluated in mpmath, not from an independent general routine.
-* Some contrived combinations of enormous arguments take a few seconds, mainly
-  `qtukey`, noncentral `qf` and `qbeta`, and `besselI` of order 1e8.
+* Some contrived combinations of enormous arguments take up to about 10 s,
+  mainly `qtukey`, noncentral `qf` and `qbeta`, and `besselI` of order 1e8.
+* Next to their zeros, `besselJ` and `besselY` of a large negative order that is
+  not an integer (below about -150) keep only a small absolute error.
 * `pgamma` with a shape below 1e6 and `pbinom`-type functions use R's
   algorithms.
 * Where the distribution is flat to rounding, a discrete quantile is only
