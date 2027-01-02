@@ -76,13 +76,86 @@ static double ranges_tail(double w,double k,double groups,int upper) {
     if(one>0.5) return exp(groups*log1p(-range_tail(w,k,1)));
     return groups==1 ? one : pow(one,groups);
 }
+/* ln of ranges_tail(), also where that is below the range of a double. */
+static double ln_ranges(double w,double k,double groups,int upper) {
+    /* Far out only one pair of the normals is that far apart. */
+    if(upper && w>50 && w*w/12>log(k)+40 && w*w/4>log(k*(k-1))+log(groups)+40)
+        return log(groups)+log(k)+log(k-1)+pnorm(w*M_SQRT1_2,0,1,0,1);
+    if(upper || !(w>0)) {
+        double tail=ranges_tail(w,k,groups,upper);
+        return tail>0 ? log(tail) : -INFINITY;
+    }
+    /* The lower tail: P(range <= w) of one group, to the power groups. */
+    if(w*w/4>2*log(k)+log(groups)+40) return 0;
+    double one=w>80 ? 1 : range_tail(w,k,0);
+    if(one>0.5) return groups*log1p(-range_tail(w,k,1));
+    if(one>1e-290) return groups*log(one);
+    double constant=M_LN_SQRT_2PI;
+    if(w*w*k<1e-16)
+        return groups*(0.5*log(k)+(k-1)*(log(w)-constant));
+    /* Integrate relative to the largest term, which is at w / 2. */
+    double top=(k-1)*log(normal_mass(w/2,w));
+    if(!isfinite(top)) return -INFINITY;
+    if(groups*top<-1e12) return groups*top;          /* the rest is rounding */
+    double h=fmin(0.125,0.5/sqrt(fmin(k,2e4))), sum=0;
+    for(int side=-1;side<=1;side+=2)
+        for(long i=side<0;i<20000;i++) {
+            double z=w/2+side*i*h, mass=normal_mass(z,w);
+            double v=mass>0 ? exp((k-1)*log(mass)-top-z*z/2-constant) : 0;
+            sum+=v;
+            if(!(v>1e-18*sum)) break;
+        }
+    return groups*(top+log(k*h*sum));
+}
+/* With very many means each range probability costs thousands of terms, and a
+ * quantile search asks for tens of thousands at neighbouring w. ln T is smooth
+ * in ln w, so there it is kept as Chebyshev series on short intervals, each
+ * checked by the size of its last coefficients. Calls are serialized by the
+ * library's lock. */
+#define CACHE_SLOTS 512
+#define CACHE_NODES 14
+typedef struct { double index,k,groups; int upper,state,visits; double c[CACHE_NODES]; } Segment;
+static Segment segments[CACHE_SLOTS];
+static double log_ranges(double w,double k,double groups,int upper) {
+    if(k>1000 && w>0 && w<80) {
+        double position=log(w)*32, index=floor(position);
+        Segment *g=&segments[((long)index*2+upper)&(CACHE_SLOTS-1)];
+        if(!(g->index==index && g->k==k && g->groups==groups && g->upper==upper)) {
+            g->index=index; g->k=k; g->groups=groups; g->upper=upper;
+            g->state=g->visits=0;
+        }
+        /* A series is built once an interval has proved to be popular. */
+        if(!g->state && ++g->visits>6) {
+            double value[CACHE_NODES], top=0;
+            int usable=1;
+            for(int i=0;i<CACHE_NODES && usable;i++) {
+                double at=(index+0.5+0.5*cos(M_PI*(i+0.5)/CACHE_NODES))/32;
+                value[i]=ln_ranges(exp(at),k,groups,upper);
+                usable=value[i]>-690;
+            }
+            for(int j=0;j<CACHE_NODES && usable;j++) {
+                double sum=0;
+                for(int i=0;i<CACHE_NODES;i++) sum+=value[i]*cos(M_PI*j*(i+0.5)/CACHE_NODES);
+                g->c[j]=2*sum/CACHE_NODES;
+                top=fmax(top,fabs(value[j]));
+            }
+            if(usable) usable=fabs(g->c[CACHE_NODES-1])+fabs(g->c[CACHE_NODES-2])<=2e-14*fmax(1,top);
+            g->state=usable ? 1 : 2;
+        }
+        if(g->state==1) {
+            double x=2*(position-index)-1, b1=0, b2=0;
+            for(int j=CACHE_NODES-1;j>0;j--) { double b0=2*x*b1-b2+g->c[j]; b2=b1; b1=b0; }
+            return x*b1-b2+g->c[0]/2;
+        }
+    }
+    return ln_ranges(w,k,groups,upper);
+}
 /* ln of the integrand over t = ln s, where df s^2 is chi-squared with df. */
 typedef struct { double q,k,groups,df,constant; int upper; } Range;
 static double range_integrand(const Range *r,double t) {
     double density=r->constant+r->df*(t-expm1(2*t)/2);
-    if(!(density>-750)) return -INFINITY;
-    double tail=ranges_tail(r->q*exp(t),r->k,r->groups,r->upper);
-    return tail>0 ? density+log(tail) : -INFINITY;
+    if(!(density>-1e300)) return -INFINITY;
+    return density+log_ranges(r->q*exp(t),r->k,r->groups,r->upper);
 }
 /* Below two degrees of freedom the density of s has a long tail towards zero.
  * With x = ln(q s) the range probability T(x) no longer depends on q or df, so
@@ -92,8 +165,7 @@ static double range_integrand(const Range *r,double t) {
 typedef struct { double k,groups,width; int panels; double value[2][RANGE_NODES]; } RangeTable;
 static RangeTable table;
 static double range_log(double x,int upper) {
-    double tail=ranges_tail(exp(x),table.k,table.groups,upper);
-    return tail>0 ? log(tail) : -INFINITY;
+    return ln_ranges(exp(x),table.k,table.groups,upper);
 }
 typedef struct { double logq,df,constant,start,at_start,power; } Sparse;
 static double sparse_density(double u,const Sparse *r) {
@@ -170,8 +242,10 @@ static double log_sparse(double logq,double groups,double k,double df,int upper)
 /* ln P(Q > q) if upper, else ln P(Q <= q). */
 static double log_studentized(double q,double groups,double k,double df,int upper) {
     if(isinf(q)) return upper ? -INFINITY : 0;
-    if(df>=1e20) return log(ranges_tail(q,k,groups,upper));
-    if(df<2) return log_sparse(log(q),groups,k,df,upper);
+    if(df>=1e20) return ln_ranges(q,k,groups,upper);
+    /* The fixed points of the table resolve only a gentle T: a lower tail
+     * that rises as a high power of q s goes the other way. */
+    if(df<2 && (upper || (k-1)*groups<=30)) return log_sparse(log(q),groups,k,df,upper);
     Range r={q,k,groups,df,0,upper};
     r.constant=0.5*log(df/(4*M_PI))-stirlerr(df/2)+M_LN2;
     /* Find the peak by scanning, then refine it by golden section. */
@@ -242,7 +316,12 @@ static double rk_qtukey(double p,double groups,double k,double df,int lower,int 
 #define GAP(x) (sign*(log_studentized(exp(x),groups,k,df,upper)-target))
     double a=log(4.0), b=a, fa=GAP(a), fb=fa, step=0.5;
     for(int i=0;i<60 && fa>0;i++,step*=2) { b=a; fb=fa; a-=step; fa=GAP(a); }
-    for(int i=0;i<60 && fb<0;i++,step*=2) { a=b; fa=fb; b+=step; fb=GAP(b); }
+    for(int i=0;i<60 && fb<0;i++,step*=2) {
+        a=b; fa=fb;
+        /* Do not search beyond the largest double. */
+        b=fmin(b+step,709.78); fb=GAP(b);
+        if(b==709.78) break;
+    }
     if(!(fa<=0 && fb>=0)) return fa>0 ? 0 : INFINITY;
     int side=0;
     for(int i=0;i<100 && b-a>2e-15*fmax(1,fabs(a));i++) {

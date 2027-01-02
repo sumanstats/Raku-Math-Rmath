@@ -195,7 +195,7 @@ static double beta_term(double u,const void *context) {
     if(s->lower<0)                                  /* the density in y */
         return density+dgamma(half,s->b,1,1)-M_LN2+log(at.hi)-2*s->logx;
     if(s->b>=1e6 && half>0 && isfinite(half))      /* smooth, where R's is not */
-        return density+gamma_huge_log(two_prod(s->c/2,at.hi),s->b,!s->lower);
+        return density+gamma_huge_log(mul(dd_of(s->c/2),at),s->b,!s->lower);
     return density+pgamma(half,s->b,1,!s->lower,1);
 }
 /* A huge ncp, or shapes beyond what Mathlib can search. */

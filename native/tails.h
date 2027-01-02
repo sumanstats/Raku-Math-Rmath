@@ -283,12 +283,44 @@ static int beta_lopsided(double y,double w,double a,double b,double ncp,int kind
     }
     return 1;
 }
+/* With b huge, Y = 2 b G with G within 1 / sqrt(b) of 1, so B <= y is
+ * X <= x G for x = 2 b y / w: a noncentral chi-squared tail and the term of the
+ * variance of G. The integral over X would meet its singularity at 0. */
+static int beta_steady(double y,double w,double a,double b,double ncp,int lower,double *result) {
+    if(!(b>=1e14 && ncp<=NCP_INTEGRAL && y>0 && w>0)) return 0;
+    double x=2*(b*(y/w)), A=a+ncp/2;
+    if(!(x>1e-290 && x*x<1e-7*b && A*A<1e-7*b)) return 0;
+    double tail=rk_pnchisq(x,2*a,ncp,lower,1), h=1e-5;
+    if(isfinite(tail)) {
+        double density=rk_dnchisq(x,2*a,ncp,1);
+        double slope=(rk_dnchisq(x*(1+h),2*a,ncp,1)-rk_dnchisq(x*(1-h),2*a,ncp,1))/(2*h*x);
+        double term=(x*x/(2*b))*slope*exp(density-tail);
+        if(isfinite(term)) tail+=log1p(lower ? term : -term);
+    }
+    *result=fmin(0,tail);
+    return 1;
+}
+/* For y so small that only the first term of the series in y is left:
+ * ln P(B <= y) = -ncp / 2 + a ln y - ln(a B(a, b)). */
+static int beta_first_term(double y,double a,double b,double ncp,int lower,double *result) {
+    if(!(y>0 && y*(a+b)*(ncp+1)<1e-17)) return 0;
+    dd norm=lbeta_dd(a,b);
+    double l=-INFINITY;
+    if(isfinite(norm.hi)) {
+        dd sum=sub(sub(mul(dd_of(a),ln_dd(dd_of(y))),ln_dd(dd_of(a))),norm);
+        l=sub(sum,dd_of(ncp/2)).hi;
+    } else if(!(a*log(y)<-1e18)) return 0;
+    *result=lower ? l : log1p(-exp(l));
+    return 1;
+}
 static double nbeta_log(double y,double w,double a,double b,double ncp,int lower) {
     /* The ends, which the search reaches when no quantile is representable. */
     if(!(w>0)) return lower ? 0 : -INFINITY;
     if(!(y>0)) return lower ? -INFINITY : 0;
     double limit;
     if(beta_lopsided(y,w,a,b,ncp,lower,&limit)) return fmin(0,limit);
+    if(beta_steady(y,w,a,b,ncp,lower,&limit)) return limit;
+    if(beta_first_term(y,a,b,ncp,lower,&limit)) return limit;
     if(beta_huge(a,b,w/y,ncp)) return fmin(0,beta_huge_log(a,b,w/y,ncp,lower));
     if(!nbeta_near(y,a,b,ncp)) return fmin(0,beta_huge_log(a,b,w/y,ncp,lower));
     Mixture m={ncp/2,y,w,a,b,0,1,lower};
