@@ -96,21 +96,25 @@ a proof for every argument.
 far tails and probabilities close to 1. The allowed relative error is mostly
 1e-13, and 1e-9 for some `ptukey` values taken from SciPy.
 
+`t/21-beyond-r.rakutest` covers arguments where R returns NaN, hangs or takes
+many seconds, against mpmath and exact formulas: Bessel functions of order
+above 1e7 (`native/large-order.h`), `ptukey` and `qtukey` with `df` below 2 or
+huge numbers of means and ranges, `ncp`, `df` and shapes of 1e15 and more, far
+tails of noncentral beta, F and t, and quantiles of extreme log probabilities.
+
 Known limits:
 
-* `ncp` or `df` of 1e15 or more goes to R.
-* Noncentral beta and F with a shape above 1e6 and `ncp` up to 2e5 go to R beyond
-  100 standard deviations from the mean, where probabilities underflow and R's
-  logarithms are not reliable.
-* `ptukey` and `qtukey` return NaN for `df` below 2, as R does, and use R's
-  algorithms for more than 1e6 means or ranges.
-* `besselY` returns NaN above order 1e7, as R does. Bessel functions of order
-  1e7 or more have not been checked beyond a few J values.
+* `besselJ` and `besselY` of order 1e17 or more go to R unless x is below half
+  the order or infinite.
 * `choose` and `lchoose` with `k` above 1000 and `n` or `k` of 1e15 or more use
   R's algorithm; sampled values were accurate.
 * `pgamma` and `qlnorm` use R's algorithm; sampled values with huge parameters
   were accurate to 1e-11 or better.
-* Quantiles of absurd log probabilities (such as -1e6) can take several seconds.
+* Noncentral beta and F with a shape above 1e6 and `ncp` up to 2e5 go to R beyond
+  100 standard deviations from the mean, unless a shape is 1e14 or more.
+* A few contrived combinations of enormous arguments still take up to about
+  12 s (for example `qtukey` of the smallest double with 1e150 ranges). No
+  hang was found in the hostile-argument runs.
 * As in R, `choose` treats `n` within 1e-9 of an integer as that integer.
 * Every check is on a sample of arguments. It is not a proof for all of them.
 

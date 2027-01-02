@@ -60,8 +60,10 @@ Every numerical change needs cases for:
   into a temporary `CArray` and copy the results into a new vector. Do not add
   more copies. Sorting and reductions are in the same module if you need to see
   how storage is passed.
-* Slower calls: `qtukey` up to about 0.25 s, and quantiles of absurd log
-  probabilities (such as -1e6) a few seconds.
+* The module computes many arguments for which R returns NaN or hangs
+  (`t/21-beyond-r.rakutest`). Keep them working and quick.
+* Slower calls: `qtukey` usually up to about 0.25 s; a few contrived
+  combinations of enormous arguments take several seconds.
 * Noncentral `qt`, `qchisq`, `qbeta` and `qf` search for the root, so they cost
   many probability evaluations.
 
@@ -75,6 +77,7 @@ Every numerical change needs cases for:
 | `tails.h` | noncentral series, `qf`, `qhyper`, `qnbinom` |
 | `noncentral.h` | noncentral integrals for extreme parameters |
 | `tukey.h` | studentized range |
+| `large-order.h` | Bessel J and Y of enormous order |
 | `accurate-pow.c` | correctly rounded power |
 
 See also `CONTRIBUTION.md` (layout, release checklist) and `DESIGN.md`.

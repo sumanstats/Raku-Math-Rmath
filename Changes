@@ -42,12 +42,19 @@ Unreleased
     - ptukey and qtukey with more than 1000 means were off by 1% or more.
     - besselY lost a few digits at orders between 2e6 and 1e7.
 
+    - Computed where R returns NaN, hangs or takes many seconds: Bessel
+      functions of order above 1e7, ptukey and qtukey with df below 2 or huge
+      numbers of groups, ncp, df or shapes of 1e15 and more, and quantiles of
+      extreme log probabilities.
+    - Noncentral beta, F and t were wrong far in some tails (very large |t|, or
+      log probabilities of -1e5 and below).
+
     ptukey now takes a few milliseconds and qtukey up to about 0.25 s.
 
     ** is about twice as fast: about 23 ns per power instead of 50 ns.
 
     The corrections are in native/special.h, distributions.h, closed.h,
-    tukey.h, noncentral.h and tails.h, in double-double arithmetic where needed. R's sources
+    tukey.h, noncentral.h, large-order.h and tails.h, in double-double arithmetic where needed. R's sources
     are unchanged.
 
     Tests
@@ -58,6 +65,8 @@ Unreleased
       (extreme-reference.tsv).
     - 20-noncentral-edges (new): noncentral functions at infinities, signed
       zeros, extreme doubles, NaN and invalid input.
+    - 21-beyond-r (new): arguments beyond the range of R's algorithms
+      (beyond-reference.tsv), with a time limit on every call.
     - AGENTS.md (new) states the rules and expectations for coding agents.
     - Where R is wrong, expected values in reference.tsv, edge-reference.tsv and
       09-r-4.6.2-conformance are now mpmath values.
