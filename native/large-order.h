@@ -8,10 +8,11 @@ static const dd DD_AIRY_B={0.2588194037928068,-2.522243111610832e-17}; /* -Ai'(0
 static const dd DD_SQRT3={1.7320508075688772,1.0035084221806903e-16};
 
 /* Ai, Ai', Bi and Bi' for |a| < 10, by the Maclaurin series in double-double,
- * which leaves 15 digits after the cancellation at the ends. */
-static void airy(double a,double *ai,double *aid,double *bi,double *bid) {
-    dd cube=mul(two_prod(a,a),dd_of(a));
-    dd f={1,0}, g=dd_of(a), fd=scale2(two_prod(a,a),-1), gd={1,0};
+ * which leaves 15 digits after the cancellation at the ends and over 20 next
+ * to the zeros. */
+static void airy(dd a,dd *ai,double *aid,dd *bi,double *bid) {
+    dd cube=mul(mul(a,a),a);
+    dd f={1,0}, g=a, fd=scale2(mul(a,a),-1), gd={1,0};
     dd ft=f, gt=g, fdt=fd, gdt=gd;
     for(int k=1;k<80;k++) {
         ft=divide_by(mul(ft,cube),(3.0*k-1)*(3.0*k));
@@ -21,9 +22,9 @@ static void airy(double a,double *ai,double *aid,double *bi,double *bid) {
         f=add(f,ft); g=add(g,gt); fd=add(fd,fdt); gd=add(gd,gdt);
         if(k>3 && fabs(ft.hi)+fabs(gt.hi)+fabs(fdt.hi)+fabs(gdt.hi)<1e-30) break;
     }
-    *ai=sub(mul(DD_AIRY_A,f),mul(DD_AIRY_B,g)).hi;
+    *ai=sub(mul(DD_AIRY_A,f),mul(DD_AIRY_B,g));
     *aid=sub(mul(DD_AIRY_A,fd),mul(DD_AIRY_B,gd)).hi;
-    *bi=mul(DD_SQRT3,add(mul(DD_AIRY_A,f),mul(DD_AIRY_B,g))).hi;
+    *bi=mul(DD_SQRT3,add(mul(DD_AIRY_A,f),mul(DD_AIRY_B,g)));
     *bid=mul(DD_SQRT3,add(mul(DD_AIRY_A,fd),mul(DD_AIRY_B,gd))).hi;
 }
 /* sin and cos of any double-double angle. */
@@ -41,6 +42,12 @@ static void sincos_dd(dd angle,dd *sine,dd *cosine) {
         case 2: *sine=neg(s); *cosine=neg(c); break;
         default: *sine=neg(c); *cosine=s;
     }
+}
+/* The cube root of a > 0 in double-double, by one Newton step. */
+static dd cbrt_dd(double a) {
+    double c=cbrt(a);
+    dd error=sub(mul(two_prod(c,c),dd_of(c)),dd_of(a));
+    return two_sum(c,-error.hi/(3*c*c));
 }
 /* Debye's P and Q: the polynomials u_k of debye_sum() at i cot(beta). */
 static void debye_oscillating(double cot,double nu,double *p,double *q) {
@@ -94,18 +101,24 @@ static int large_order_covers(double x,double nu) {
 static void large_order(double x,double nu,double *j,double *y) {
     if(x<=1e-290) { *j=0; *y=-INFINITY; return; }
     int exact=exact_covers(x,nu);
-    double cube=cbrt(nu), a=cbrt(2.0)*((nu-x)/cube);
+    double cube=cbrt(nu);
+    /* The argument in double-double: next to a zero its rounding would show. */
+    dd argument=divide(mul(cbrt_dd(2),two_sum(nu,-x)),cbrt_dd(nu));
+    double a=argument.hi;
     if(fabs(a)<9.5) {
         double w=(nu-x)/nu;
-        double series=1+w*(0.3+w*(32.0/175+w*(1037.0/7875)));
+        double excess=w*(0.3+w*(32.0/175+w*(1037.0/7875))), series=1+excess;
         double factor=sqrt(sqrt(4*cbrt(2.0)*series/(2-w)));
         double first=factor/cube, second=factor*(cbrt(2.0)/70)/(cube*cube*cube*cube*cube);
-        double ai,aid,bi,bid;
-        airy(a*series,&ai,&aid,&bi,&bid);
-        *j=first*ai+second*aid;
-        *y=-(first*bi+second*bid);
+        dd ai,bi;
+        double aid,bid;
+        airy(mul(argument,two_sum(1,excess)),&ai,&aid,&bi,&bid);
+        *j=add(mul(dd_of(first),ai),dd_of(second*aid)).hi;
+        *y=-add(mul(dd_of(first),bi),dd_of(second*bid)).hi;
     } else if(x>nu) {
-        if(exact) oscillating_exact(x,nu,j,y); else large_order_beyond(x,nu,j,y);
+        if(!exact) large_order_beyond(x,nu,j,y);
+        /* Next to a zero the phase needs the full precision. */
+        if(exact || fmin(fabs(*j),fabs(*y))<0.02/sqrt(x)) oscillating_exact(x,nu,j,y);
     } else if(exact) {
         *j=debye_exact(DEBYE_J,x,nu,0);
         *y=debye_exact(DEBYE_Y,x,nu,0);
